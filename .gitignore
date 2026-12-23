@@ -1,0 +1,26 @@
+# artifacts
+out/
+results/
+report/
+.cache/
+
+# generated viewer may contain an API key — never commit
+out/viewer.html
+web/viewer.html
+
+# secrets
+.env
+*.key
+desmos.key
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# os
+.DS_Store

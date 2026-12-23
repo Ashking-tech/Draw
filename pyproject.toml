@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dcomp"
+version = "0.1.0"
+description = "Desmos Compiler: turn a raster image into a Desmos graph"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pillow>=10",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "scikit-image>=0.22",
+    "opencv-python-headless>=4.9",
+    "pydantic>=2.6",
+    "pyyaml>=6",
+    "typer>=0.12",
+    "cairocffi>=1.6",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+api = ["playwright>=1.44"]
+refine = ["torch", "pydiffvg", "mediapipe", "lpips"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.5",
+    "import-linter>=2.0",
+    "pre-commit>=3.7",
+    "ipykernel>=6",
+]
+
+[project.scripts]
+dcomp = "dcomp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.importlinter]
+root_packages = ["dcomp"]
+
+[[tool.importlinter.contracts]]
+name = "Layered architecture"
+type = "layers"
+layers = [
+    "dcomp.cli",
+    "dcomp.pipeline",
+    "dcomp.assemble | dcomp.fit",
+    "dcomp.trace",
+    "dcomp.preprocess | dcomp.quantize",
+    "dcomp.emit | dcomp.render | dcomp.evaluate | dcomp.refine",
+    "dcomp.ir",
+]

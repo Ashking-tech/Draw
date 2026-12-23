@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dcomp — viewer example (hardcoded triangle)</title>
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #calc { width: 100%; height: 100vh; }
+    #error { padding: 1rem 1.25rem; background: #fee; color: #800; display: none; }
+  </style>
+</head>
+<body>
+  <div id="error"></div>
+  <div id="calc"></div>
+
+  <!-- Replace __API_KEY__ with a Desmos API key, or generate viewer.html via
+       `dcomp view out/04-graph.json --api-key $DESMOS_API_KEY`.
+       Never commit a real key. -->
+  <script src="https://www.desmos.com/api/v1.11/calculator.js?apiKey=__API_KEY__"></script>
+  <script>
+    // Hardcoded M0 smoke test: one filled triangle in graph coordinates.
+    const EXPRESSIONS = [
+      {
+        id: "triangle",
+        latex: "\\operatorname{polygon}\\left(\\left(-3,-2\\right),\\left(3,-2\\right),\\left(0,3\\right)\\right)",
+        color: "#2e3b45",
+        fillOpacity: 0.75,
+        lineOpacity: 1.0,
+        lineWidth: 2,
+        lines: true,
+        fill: true,
+        points: false,
+        hidden: false
+      }
+    ];
+    const BOUNDS = { left: -10, right: 10, bottom: -10, top: 10 };
+    window.__EXPRESSIONS__ = EXPRESSIONS;
+
+    if (!window.Desmos) {
+      const box = document.getElementById("error");
+      box.style.display = "block";
+      box.textContent = "Desmos API script did not load. Replace __API_KEY__ in web/viewer.example.html with a real key.";
+    } else {
+      const calc = Desmos.GraphingCalculator(document.getElementById("calc"), {
+        expressions: true,
+        settingsMenu: false,
+        border: false,
+        lockViewport: false,
+        folders: false
+      });
+      calc.setMathBounds(BOUNDS);
+      calc.setExpressions(EXPRESSIONS);
+      window.__CALC__ = calc;
+    }
+  </script>
+</body>
+</html>

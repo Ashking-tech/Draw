@@ -1,0 +1,118 @@
+{
+  "corpus_version": 1,
+  "pre_registered": "2026-12-22",
+  "max_side": 640,
+  "count": 10,
+  "images": [
+    {
+      "id": "portrait",
+      "file": "assets/samples/portrait.png",
+      "category": "portrait",
+      "width_px": 512,
+      "height_px": 512,
+      "sha256": "237846e559137b489b2988db2c7425cd7ebe6e7b814ab9d32a6d47f0973c099d",
+      "source": "scikit-image data.astronaut()",
+      "license": "Public domain (NASA)",
+      "notes": "Eileen Collins portrait; canonical face/portrait case."
+    },
+    {
+      "id": "logo",
+      "file": "assets/samples/logo.png",
+      "category": "logo/mark",
+      "width_px": 500,
+      "height_px": 500,
+      "sha256": "29d9d01dde4fb108624a521e086749d4eeef9e89b84b3c7c6dd129a2d64c92ac",
+      "source": "scikit-image data.logo()",
+      "license": "BSD-3-Clause (scikit-image)",
+      "notes": "Scikit-image project logo; flat shapes, few colors."
+    },
+    {
+      "id": "landscape",
+      "file": "assets/samples/landscape.png",
+      "category": "landscape",
+      "width_px": 640,
+      "height_px": 427,
+      "sha256": "49a2c0bd3496019813ce247dda59a1c4d0d9bad7279ec31f6c92af6e1a2853cd",
+      "source": "Lorem Picsum id=10 (Paul Jarvis, Unsplash 6J--NXulQCs)",
+      "license": "Unsplash License",
+      "notes": "Forest/lake landscape with smooth gradients and foliage."
+    },
+    {
+      "id": "lineart",
+      "file": "assets/samples/lineart.png",
+      "category": "line art",
+      "width_px": 400,
+      "height_px": 328,
+      "sha256": "07ea85e88584731407e28ecb3a4f63731f4cfd08c3db9f3d773bf1e5a6b7548b",
+      "source": "derived from scikit-image data.horse()",
+      "license": "CC0 / public domain (scikit-image data)",
+      "notes": "Black outline on white; binary silhouette turned into line art."
+    },
+    {
+      "id": "texture",
+      "file": "assets/samples/texture.png",
+      "category": "busy texture",
+      "width_px": 512,
+      "height_px": 512,
+      "sha256": "7966caf324f6ba843118d98f7a07746d22f6a343430add0233eca5f6eaaa8fcf",
+      "source": "scikit-image data.brick()",
+      "license": "CC0 / public domain (scikit-image data)",
+      "notes": "Grayscale brick wall; high-frequency repeating texture."
+    },
+    {
+      "id": "lowcontrast",
+      "file": "assets/samples/lowcontrast.png",
+      "category": "low contrast",
+      "width_px": 512,
+      "height_px": 512,
+      "sha256": "c93f2b3bddc03dc23f3ffbe474429086997625b0de152d44223623653a047e78",
+      "source": "derived from scikit-image data.camera()",
+      "license": "CC0 / public domain (scikit-image data)",
+      "notes": "Cameraman with intensity range compressed to [107, 158]."
+    },
+    {
+      "id": "graphic",
+      "file": "assets/samples/graphic.png",
+      "category": "high-contrast graphic",
+      "width_px": 640,
+      "height_px": 640,
+      "sha256": "de023a3e21f5443ac6e0e5932727dbb2e035d5fbdc02a10b85d6763e3d7ed5d1",
+      "source": "synthetic (scripts/make_sample_corpus.py)",
+      "license": "CC0",
+      "notes": "Bold red/blue/yellow/black flat shapes on off-white."
+    },
+    {
+      "id": "text",
+      "file": "assets/samples/text.png",
+      "category": "text-heavy",
+      "width_px": 448,
+      "height_px": 172,
+      "sha256": "2118ab1dc0d946d6cdbc61fee13ac4bb3124051d7e1d2d68178283cfab7c19b0",
+      "source": "scikit-image data.text()",
+      "license": "CC0 / public domain (scikit-image data)",
+      "notes": "Scanned page of small text; tests text-like clutter (out of v1 scope to solve)."
+    },
+    {
+      "id": "monochrome",
+      "file": "assets/samples/monochrome.png",
+      "category": "near-monochrome",
+      "width_px": 512,
+      "height_px": 512,
+      "sha256": "c340709abc762286687a0a838be51c17c9b60e7a35888b7b95c9cdb6322532fb",
+      "source": "scikit-image data.moon()",
+      "license": "Public domain (NASA)",
+      "notes": "Lunar surface; grayscale with low color diversity."
+    },
+    {
+      "id": "wide",
+      "file": "assets/samples/wide.png",
+      "category": "wide aspect",
+      "width_px": 640,
+      "height_px": 213,
+      "sha256": "c30f9e9d15555bd0cc25f5d8314d16aaf63121856799da34924f24f736501f48",
+      "source": "Lorem Picsum id=1015 (Alexey Topolyanskiy, Unsplash -oWyJoSqBRM)",
+      "license": "Unsplash License",
+      "notes": "River valley in a ~3:1 wide aspect ratio."
+    }
+  ]
+}

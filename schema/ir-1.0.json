@@ -1,0 +1,486 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "expressions": {
+          "minimum": 0,
+          "title": "Expressions",
+          "type": "integer"
+        },
+        "vertices": {
+          "minimum": 0,
+          "title": "Vertices",
+          "type": "integer"
+        },
+        "curves": {
+          "minimum": 0,
+          "title": "Curves",
+          "type": "integer"
+        },
+        "fills": {
+          "minimum": 0,
+          "title": "Fills",
+          "type": "integer"
+        },
+        "estimated_state_bytes": {
+          "minimum": 0,
+          "title": "Estimated State Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expressions",
+        "vertices",
+        "curves",
+        "fills",
+        "estimated_state_bytes"
+      ],
+      "title": "Budget",
+      "type": "object"
+    },
+    "Color": {
+      "additionalProperties": false,
+      "properties": {
+        "hex": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Hex",
+          "type": "string"
+        },
+        "lab": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Lab",
+          "type": "array"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        }
+      },
+      "required": [
+        "hex",
+        "lab"
+      ],
+      "title": "Color",
+      "type": "object"
+    },
+    "CoordinateSystem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "graph",
+          "default": "graph",
+          "title": "Type",
+          "type": "string"
+        },
+        "units_per_px": {
+          "exclusiveMinimum": 0,
+          "title": "Units Per Px",
+          "type": "number"
+        },
+        "origin_px": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Origin Px",
+          "type": "array"
+        },
+        "y_axis": {
+          "const": "up",
+          "default": "up",
+          "title": "Y Axis",
+          "type": "string"
+        },
+        "view_bounds": {
+          "$ref": "#/$defs/ViewBounds"
+        }
+      },
+      "required": [
+        "units_per_px",
+        "origin_px",
+        "view_bounds"
+      ],
+      "title": "CoordinateSystem",
+      "type": "object"
+    },
+    "Layer": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "z": {
+          "title": "Z",
+          "type": "integer"
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "area": {
+          "minimum": 0,
+          "title": "Area",
+          "type": "number"
+        },
+        "bbox": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Bbox",
+          "type": "array"
+        },
+        "saliency": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Saliency",
+          "type": "number"
+        },
+        "opacity": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "fill_opacity": {
+          "default": 0.9,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Fill Opacity",
+          "type": "number"
+        },
+        "rings": {
+          "items": {
+            "$ref": "#/$defs/Ring"
+          },
+          "minItems": 1,
+          "title": "Rings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "z",
+        "color",
+        "area",
+        "bbox",
+        "rings"
+      ],
+      "title": "Layer",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "created_utc": {
+          "minLength": 1,
+          "title": "Created Utc",
+          "type": "string"
+        },
+        "code_version": {
+          "minLength": 1,
+          "title": "Code Version",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "config": {
+          "additionalProperties": true,
+          "title": "Config",
+          "type": "object"
+        },
+        "stage_timings_ms": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Stage Timings Ms",
+          "type": "object"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "created_utc",
+        "code_version",
+        "source"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Ring": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "outer",
+            "hole"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        },
+        "closed": {
+          "default": true,
+          "title": "Closed",
+          "type": "boolean"
+        },
+        "area": {
+          "minimum": 0,
+          "title": "Area",
+          "type": "number"
+        },
+        "vertices": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "minItems": 3,
+          "title": "Vertices",
+          "type": "array"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "minItems": 2,
+          "title": "Segments",
+          "type": "array"
+        },
+        "sampled": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampled"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "area",
+        "vertices",
+        "segments"
+      ],
+      "title": "Ring",
+      "type": "object"
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "line",
+            "cubic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "v0": {
+          "minimum": 0,
+          "title": "V0",
+          "type": "integer"
+        },
+        "v1": {
+          "minimum": 0,
+          "title": "V1",
+          "type": "integer"
+        },
+        "c1": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "C1"
+        },
+        "c2": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "C2"
+        }
+      },
+      "required": [
+        "kind",
+        "v0",
+        "v1"
+      ],
+      "title": "Segment",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "width_px": {
+          "minimum": 1,
+          "title": "Width Px",
+          "type": "integer"
+        },
+        "height_px": {
+          "minimum": 1,
+          "title": "Height Px",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "width_px",
+        "height_px"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "ViewBounds": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "title": "Left",
+          "type": "number"
+        },
+        "right": {
+          "title": "Right",
+          "type": "number"
+        },
+        "bottom": {
+          "title": "Bottom",
+          "type": "number"
+        },
+        "top": {
+          "title": "Top",
+          "type": "number"
+        }
+      },
+      "required": [
+        "left",
+        "right",
+        "bottom",
+        "top"
+      ],
+      "title": "ViewBounds",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A complete IR v1.0 document.",
+  "properties": {
+    "ir_version": {
+      "const": "1.0",
+      "title": "Ir Version",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "coordinate_system": {
+      "$ref": "#/$defs/CoordinateSystem"
+    },
+    "budget": {
+      "$ref": "#/$defs/Budget"
+    },
+    "layers": {
+      "items": {
+        "$ref": "#/$defs/Layer"
+      },
+      "minItems": 1,
+      "title": "Layers",
+      "type": "array"
+    }
+  },
+  "required": [
+    "ir_version",
+    "metadata",
+    "coordinate_system",
+    "budget",
+    "layers"
+  ],
+  "title": "Document",
+  "type": "object"
+}

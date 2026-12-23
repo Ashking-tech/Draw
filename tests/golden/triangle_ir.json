@@ -1,0 +1,121 @@
+{
+  "ir_version": "1.0",
+  "metadata": {
+    "created_utc": "2026-12-21T21:40:00Z",
+    "code_version": "0.1.0",
+    "source": {
+      "path": "assets/samples/portrait.png",
+      "sha256": "237846e559137b489b2988db2c7425cd7ebe6e7b814ab9d32a6d47f0973c099d",
+      "width_px": 512,
+      "height_px": 512
+    },
+    "config": {
+      "colors": 12,
+      "epsilon": 1.0,
+      "tier": "polygon",
+      "vertices_per_region": 48,
+      "trace_backend": "potrace",
+      "fill_opacity": 0.9,
+      "seed": 0
+    },
+    "stage_timings_ms": {
+      "preprocess": 12.0,
+      "emit": 3.0
+    },
+    "warnings": []
+  },
+  "coordinate_system": {
+    "type": "graph",
+    "units_per_px": 0.01953125,
+    "origin_px": [
+      256.0,
+      256.0
+    ],
+    "y_axis": "up",
+    "view_bounds": {
+      "left": -10.0,
+      "right": 10.0,
+      "bottom": -10.0,
+      "top": 10.0
+    }
+  },
+  "budget": {
+    "expressions": 1,
+    "vertices": 3,
+    "curves": 0,
+    "fills": 1,
+    "estimated_state_bytes": 512
+  },
+  "layers": [
+    {
+      "id": "r0001",
+      "z": 0,
+      "color": {
+        "hex": "#2e3b45",
+        "lab": [
+          26.1,
+          -3.2,
+          -8.4
+        ],
+        "name": "slate"
+      },
+      "area": 15.0,
+      "bbox": [
+        -3.0,
+        -2.0,
+        3.0,
+        3.0
+      ],
+      "saliency": 1.0,
+      "opacity": 1.0,
+      "fill_opacity": 0.9,
+      "rings": [
+        {
+          "id": "r0001/a",
+          "role": "outer",
+          "parent": null,
+          "closed": true,
+          "area": 15.0,
+          "vertices": [
+            [
+              -3.0,
+              -2.0
+            ],
+            [
+              3.0,
+              -2.0
+            ],
+            [
+              0.0,
+              3.0
+            ]
+          ],
+          "segments": [
+            {
+              "kind": "line",
+              "v0": 0,
+              "v1": 1,
+              "c1": null,
+              "c2": null
+            },
+            {
+              "kind": "line",
+              "v0": 1,
+              "v1": 2,
+              "c1": null,
+              "c2": null
+            },
+            {
+              "kind": "line",
+              "v0": 2,
+              "v1": 0,
+              "c1": null,
+              "c2": null
+            }
+          ],
+          "sampled": null
+        }
+      ]
+    }
+  ]
+}
