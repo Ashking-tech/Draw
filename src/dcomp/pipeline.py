@@ -21,6 +21,7 @@ from dcomp.fit import fit_regions
 from dcomp.ir import Document, save_document
 from dcomp.preprocess.resize import preprocess_image
 from dcomp.quantize.kmeans import QuantizeResult, quantize
+from dcomp.render.selfrender import save_self_render
 from dcomp.trace import trace_regions
 from dcomp.trace.base import save_regions
 
@@ -44,6 +45,10 @@ class RunResult:
     @property
     def viewer_path(self) -> Path:
         return self.out_dir / "viewer.html"
+
+    @property
+    def self_render_path(self) -> Path:
+        return self.out_dir / "render-self.png"
 
 
 def _ms(start: float) -> float:
@@ -158,6 +163,10 @@ def run_pipeline(
     emit_result = emit_document(doc, tier=cfg.tier, precision=cfg.precision)
     timings["emit"] = _ms(start)
     doc.budget = emit_result.budget
+
+    start = time.perf_counter()
+    save_self_render(doc, out / "render-self.png")
+    timings["render"] = _ms(start)
     doc.metadata.stage_timings_ms = dict(timings)
 
     save_document(doc, out / "04-graph.json")

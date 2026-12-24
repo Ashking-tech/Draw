@@ -55,10 +55,10 @@ def test_coordinate_system_scales_longest_side_to_ten_units() -> None:
     cs = build_coordinate_system(640, 320)
     assert cs.units_per_px == pytest.approx(10 / 640)
     assert cs.origin_px == [320.0, 160.0]
-    assert cs.view_bounds.left < -5.0
-    assert cs.view_bounds.right > 5.0
-    assert cs.view_bounds.bottom < -2.5
-    assert cs.view_bounds.top > 2.5
+    assert cs.view_bounds.left == pytest.approx(-5.0)
+    assert cs.view_bounds.right == pytest.approx(5.0)
+    assert cs.view_bounds.bottom == pytest.approx(-2.5)
+    assert cs.view_bounds.top == pytest.approx(2.5)
 
 
 def test_assemble_square_transform_and_metadata() -> None:

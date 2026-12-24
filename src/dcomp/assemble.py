@@ -24,8 +24,6 @@ from dcomp.ir.transform import px_to_graph
 from dcomp.trace.base import Coord, Region
 from dcomp.trace.topology import point_in_polygon
 
-VIEW_PADDING_FRAC = 0.05
-
 
 def _utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -38,15 +36,14 @@ def build_coordinate_system(width_px: int, height_px: int) -> CoordinateSystem:
     units_per_px = 10.0 / max(width_px, height_px)
     half_w = width_px * units_per_px / 2.0
     half_h = height_px * units_per_px / 2.0
-    pad = max(half_w, half_h) * VIEW_PADDING_FRAC
     return CoordinateSystem(
         units_per_px=units_per_px,
         origin_px=[width_px / 2.0, height_px / 2.0],
         view_bounds=ViewBounds(
-            left=-half_w - pad,
-            right=half_w + pad,
-            bottom=-half_h - pad,
-            top=half_h + pad,
+            left=-half_w,
+            right=half_w,
+            bottom=-half_h,
+            top=half_h,
         ),
     )
 

@@ -57,10 +57,11 @@ name = "Layered architecture"
 type = "layers"
 layers = [
     "dcomp.cli",
+    "dcomp.evaluate",
     "dcomp.pipeline",
     "dcomp.assemble | dcomp.fit",
     "dcomp.trace",
     "dcomp.preprocess | dcomp.quantize",
-    "dcomp.emit | dcomp.render | dcomp.evaluate | dcomp.refine",
+    "dcomp.emit | dcomp.render | dcomp.refine",
     "dcomp.ir",
 ]

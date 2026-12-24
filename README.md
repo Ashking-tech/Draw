@@ -3,10 +3,38 @@
 Turn a raster image into a **Desmos graph**: flat color layers, fitted Bézier
 outlines, and a fidelity-vs-equation-count curve that proves the thing works.
 
-Status: **M1 end-to-end spike complete** — `dcomp run IMAGE -o out/` runs
-preprocess → quantize → trace → fit → assemble → emit (tier P) and writes
-`00-pre.png` … `04-graph.json`, `graph.txt`, and `viewer.html`. `dcomp validate`
-and `dcomp view` also work. No measurement/tuning yet (M2+).
+Status: **M2 measurement harness implemented locally; live Desmos gate pending
+API key.** `dcomp run IMAGE -o out/` runs preprocess → quantize → trace → fit →
+assemble → emit (tier P) → self-render and writes `00-pre.png` …
+`04-graph.json`, `graph.txt`, `viewer.html`, and `render-self.png`.
+
+Measurement commands (M2):
+
+```bash
+# fast proxy render of an IR document
+dcomp render out/04-graph.json --renderer self -o out/render-self.png
+
+# metrics against the preprocessed reference
+dcomp eval out/render-self.png --reference out/00-pre.png
+
+# resumable sweep (self renderer works offline; desmos needs DESMOS_API_KEY
+# plus `pip install -e '.[api]'` and `playwright install chromium`)
+dcomp sweep assets/samples/portrait.png \
+  --colors 6,10,14 --epsilon 0.5,1,2 --vertices 24,48 \
+  --renderer self --workers 4 --out results/sweep.jsonl
+
+# Pareto figures + tables + metrics.json + index.html
+dcomp report results/sweep.jsonl -o report/
+
+# E1 (12 candidate expressions) and E2 (renderer agreement gate)
+dcomp exp e1 -o out/e1
+dcomp exp e2 --self results/self.jsonl --desmos results/desmos.jsonl \
+  -o results/e2.json
+```
+
+See `logs/2026-12-24-m2-measurement.md` for the local self-render run. E1/E2
+still require a real `DESMOS_API_KEY`; until they run, no self-render number may
+be reported as a Desmos result (see E2 gate in `docs/06-evaluation.md`).
 
 ---
 

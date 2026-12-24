@@ -46,13 +46,16 @@ that unmistakably shows the portrait. No manual editing. Under 60 s.
 
 Nothing gets tuned before this exists.
 
-- [ ] `render/selfrender.py` — Cairo or `cv2.fillPoly` over the IR.
-- [ ] `render/desmos_api.py` — Playwright: serve viewer on localhost, wait for
+- [x] `render/selfrender.py` — Cairo or `cv2.fillPoly` over the IR.
+- [x] `render/desmos_api.py` — Playwright: serve viewer on localhost, wait for
       render-complete, `screenshot({width,height})` at reference resolution.
-- [ ] `evaluate/metrics.py` — SSIM, MS-SSIM, boundary IoU, mean ΔE, seam ΔE.
-- [ ] `evaluate/sweep.py` — resumable JSONL, process pool, cell hashing.
-- [ ] `report/` generator — Pareto figure + config table.
+      (Implemented; live run blocked on API key.)
+- [x] `evaluate/metrics.py` — SSIM, MS-SSIM, boundary IoU, mean ΔE, seam ΔE.
+- [x] `evaluate/sweep.py` — resumable JSONL, process pool, cell hashing.
+- [x] `report/` generator — Pareto figure + config table.
 - [ ] **E1** (what one expression can plot) and **E2** (renderer agreement).
+      Runners implemented (`dcomp exp e1|e2`); live execution blocked on a
+      `DESMOS_API_KEY`. Self-render local sweep/report ran offline.
 
 **Gate (S3):** a Pareto plot from real Desmos renders for one image, with a
 stated self-render agreement coefficient. E1 answered in writing.

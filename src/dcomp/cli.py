@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Annotated
@@ -12,8 +13,18 @@ from pydantic import ValidationError
 from dcomp import __version__
 from dcomp.config import resolve_config
 from dcomp.emit import emit_document, render_viewer_html
+from dcomp.evaluate.experiments import e2_from_files, run_e1
+from dcomp.evaluate.metrics import compute_metrics
+from dcomp.evaluate.report import generate_report
+from dcomp.evaluate.sweep import (
+    expand_sweep,
+    load_grid,
+    load_sweep_rows,
+    run_sweep,
+)
 from dcomp.ir import load_document
 from dcomp.pipeline import overlay_data_uri, run_pipeline
+from dcomp.render import render_desmos, save_self_render
 
 app = typer.Typer(
     name="dcomp",
@@ -184,6 +195,248 @@ def view_cmd(
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(html_text, encoding="utf-8")
     typer.echo(f"wrote {target} ({len(result.expressions)} expressions)")
+
+
+def _split_csv(raw: str, cast, name: str) -> list:
+    try:
+        values = [cast(part.strip()) for part in str(raw).split(",") if part.strip()]
+    except ValueError as exc:
+        raise ValueError(f"invalid {name}: {raw!r}") from exc
+    if not values:
+        raise ValueError(f"{name} must not be empty")
+    return values
+
+
+@app.command("render")
+def render_cmd(
+    graph: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="IR graph JSON."),
+    ],
+    renderer: str = typer.Option("self", "--renderer", help="Renderer: self | desmos."),
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Output PNG (default: next to graph)."),
+    ] = None,
+    api_key: str | None = typer.Option(
+        None, "--api-key", help="Desmos API key (or DESMOS_API_KEY)."
+    ),
+    timeout_ms: int = typer.Option(
+        30_000, "--timeout-ms", min=1000, help="Desmos wait timeout in ms."
+    ),
+) -> None:
+    """Render an IR document to PNG with the self or Desmos renderer."""
+    try:
+        doc = load_document(graph)
+        target = out if out is not None else graph.parent / f"render-{renderer}.png"
+        if renderer == "self":
+            written = save_self_render(doc, target)
+            elapsed = None
+        elif renderer == "desmos":
+            key = api_key if api_key is not None else os.environ.get("DESMOS_API_KEY")
+            tier = str(doc.metadata.config.get("tier", "polygon"))
+            precision = int(doc.metadata.config.get("precision", 3))
+            emit_result = emit_document(doc, tier=tier, precision=precision)
+            html_text = render_viewer_html(doc, emit_result.expressions, api_key=key)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            elapsed = render_desmos(doc, html_text, target, api_key=key, timeout_ms=timeout_ms)
+            written = target
+        else:
+            raise ValueError(f"unknown renderer: {renderer!r}")
+    except (ValidationError, ValueError, OSError, RuntimeError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    if elapsed is None:
+        typer.echo(f"wrote {written} (self render)")
+    else:
+        typer.echo(f"wrote {written} (desmos screenshot in {elapsed:.1f} ms)")
+
+
+@app.command("eval")
+def eval_cmd(
+    render: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="Rendered PNG."),
+    ],
+    reference: Annotated[
+        Path,
+        typer.Option("--reference", exists=True, dir_okay=False, help="Reference PNG."),
+    ],
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Optional metrics JSON path."),
+    ] = None,
+) -> None:
+    """Compute fidelity metrics between a render and the reference image."""
+    try:
+        metrics = compute_metrics(reference, render).to_dict()
+    except (ValueError, OSError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    typer.echo(json.dumps(metrics, indent=2, sort_keys=True))
+
+
+@app.command("sweep")
+def sweep_cmd(
+    images: Annotated[
+        list[Path],
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="Images to sweep."),
+    ],
+    out: Annotated[Path, typer.Option("--out", "-o", help="Resumable JSONL results file.")] = Path(
+        "results/sweep.jsonl"
+    ),
+    colors: str = typer.Option("12", "--colors", help="Comma list of color counts."),
+    epsilon: str = typer.Option("1.0", "--epsilon", help="Comma list of epsilon values."),
+    tier: str = typer.Option("polygon", "--tier", help="Comma list of tiers."),
+    vertices: str = typer.Option("48", "--vertices", help="Comma list of vertex caps."),
+    seeds: str = typer.Option("0", "--seeds", help="Comma list of seeds."),
+    renderer: str = typer.Option("self", "--renderer", help="Renderer: self | desmos."),
+    out_dir: Annotated[Path, typer.Option("--out-dir", help="Per-cell artifact root.")] = Path(
+        "out/sweep"
+    ),
+    workers: int = typer.Option(
+        1, "--workers", min=1, help="Process pool size (Desmos: cap at 4)."
+    ),
+    grid: Annotated[
+        Path | None,
+        typer.Option("--grid", exists=True, dir_okay=False, help="YAML sweep grid."),
+    ] = None,
+    max_side: int = typer.Option(640, "--max-side", min=8, help="Preprocess max side."),
+    precision: int = typer.Option(3, "--precision", min=0, help="Emitted LaTeX precision."),
+    api_key: str | None = typer.Option(
+        None, "--api-key", help="Desmos API key (or DESMOS_API_KEY)."
+    ),
+) -> None:
+    """Run a resumable configuration sweep and append rows to JSONL."""
+    try:
+        if grid is not None:
+            grid_values = load_grid(grid)
+            color_values = _split_csv(
+                ",".join(str(v) for v in grid_values.get("colors", ["12"])), int, "colors"
+            )
+            epsilon_values = _split_csv(
+                ",".join(str(v) for v in grid_values.get("epsilon", ["1.0"])),
+                float,
+                "epsilon",
+            )
+            tier_values = [str(v) for v in grid_values.get("tier", ["polygon"])]
+            vertices_values = _split_csv(
+                ",".join(str(v) for v in grid_values.get("vertices", ["48"])),
+                int,
+                "vertices",
+            )
+            seed_values = _split_csv(
+                ",".join(str(v) for v in grid_values.get("seeds", grid_values.get("seed", ["0"]))),
+                int,
+                "seeds",
+            )
+            grid_max_side = int(grid_values.get("max_side", [max_side])[0])
+            grid_precision = int(grid_values.get("precision", [precision])[0])
+        else:
+            color_values = _split_csv(colors, int, "colors")
+            epsilon_values = _split_csv(epsilon, float, "epsilon")
+            tier_values = _split_csv(tier, str, "tier")
+            vertices_values = _split_csv(vertices, int, "vertices")
+            seed_values = _split_csv(seeds, int, "seeds")
+            grid_max_side = max_side
+            grid_precision = precision
+        if renderer == "desmos" and workers > 4:
+            workers = 4
+        specs = expand_sweep(
+            [str(image) for image in images],
+            colors=color_values,
+            epsilons=epsilon_values,
+            tiers=tier_values,
+            vertices=vertices_values,
+            seeds=seed_values,
+            renderer=renderer,
+            out_root=str(out_dir),
+            max_side=grid_max_side,
+            precision=grid_precision,
+        )
+        rows = run_sweep(specs, out, workers=workers, api_key=api_key)
+    except (ValueError, OSError, RuntimeError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    errors = [row for row in rows if row.get("status") == "error"]
+    typer.echo(
+        f"ran {len(rows)} cell(s), {len(rows) - len(errors)} ok, {len(errors)} error(s) -> {out}"
+    )
+    if errors:
+        for row in errors[:5]:
+            typer.echo(f"  {Path(row['image']).name}: {row.get('error')}", err=True)
+        raise typer.Exit(code=1)
+
+
+@app.command("report")
+def report_cmd(
+    results: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="Sweep JSONL."),
+    ],
+    out: Annotated[Path, typer.Option("--out", "-o", help="Report directory.")] = Path("report"),
+) -> None:
+    """Generate figures, tables and index.html from sweep JSONL."""
+    try:
+        rows = load_sweep_rows(results)
+        if not rows:
+            raise ValueError(f"no rows in {results}")
+        index = generate_report(rows, out)
+    except (ValueError, OSError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"wrote {index} ({len(rows)} rows)")
+
+
+exp_app = typer.Typer(help="Experiment runners (E1, E2).", no_args_is_help=True)
+app.add_typer(exp_app, name="exp")
+
+
+@exp_app.command("e1")
+def exp_e1_cmd(
+    out: Annotated[Path, typer.Option("--out", "-o", help="Output directory.")] = Path("out/e1"),
+    api_key: str | None = typer.Option(
+        None, "--api-key", help="Desmos API key (or DESMOS_API_KEY)."
+    ),
+    width: int = typer.Option(500, "--width", min=16),
+    height: int = typer.Option(500, "--height", min=16),
+    timeout_ms: int = typer.Option(30_000, "--timeout-ms", min=1000),
+) -> None:
+    """Run E1: render the candidate expressions in Desmos and save screenshots."""
+    key = api_key if api_key is not None else os.environ.get("DESMOS_API_KEY")
+    try:
+        payload = run_e1(out, api_key=key, width=width, height=height, timeout_ms=timeout_ms)
+    except (RuntimeError, ValueError, OSError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    ok = sum(1 for item in payload["candidates"] if item.get("ok"))
+    typer.echo(f"E1: {ok}/{len(payload['candidates'])} candidates rendered -> {out}/results.json")
+
+
+@exp_app.command("e2")
+def exp_e2_cmd(
+    self_results: Annotated[
+        Path,
+        typer.Option("--self", exists=True, dir_okay=False, help="Self-render sweep JSONL."),
+    ],
+    desmos_results: Annotated[
+        Path,
+        typer.Option("--desmos", exists=True, dir_okay=False, help="Desmos-render sweep JSONL."),
+    ],
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Optional E2 result JSON.")
+    ] = None,
+) -> None:
+    """Run E2: correlate self-render and Desmos-render SSIM across configs."""
+    result = e2_from_files(self_results, desmos_results)
+    text = json.dumps(result, indent=2, sort_keys=True)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
+    typer.echo(text)
 
 
 def main() -> None:
