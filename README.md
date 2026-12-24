@@ -3,14 +3,20 @@
 Turn a raster image into a **Desmos graph**: flat color layers, fitted Bézier
 outlines, and a fidelity-vs-equation-count curve that proves the thing works.
 
-Status: **M2 measurement harness implemented locally; live Desmos gate pending
-API key.** `dcomp run IMAGE -o out/` runs preprocess → quantize → trace → fit →
-assemble → emit (tier P) → self-render and writes `00-pre.png` …
-`04-graph.json`, `graph.txt`, `viewer.html`, and `render-self.png`.
+Status: **M2 live gate passed** — tier P emits one `polygon(...)` per outer
+ring, 30 real Desmos / self-render pairs agree at Pearson `r = 0.99247`
+(E2 allowed self-render as an offline proxy), and E1 is answered in
+[`docs/14-m2-live-results.md`](docs/14-m2-live-results.md). `dcomp run IMAGE -o
+out/` runs preprocess → quantize → trace → fit → assemble → emit (tier P) →
+self-render and writes `00-pre.png` … `04-graph.json`, `graph.txt`,
+`viewer.html`, and `render-self.png`.
 
 Measurement commands (M2):
 
 ```bash
+# local visual inspector for runs/artifacts (open the printed URL)
+dcomp ui -o out --port 8765
+
 # fast proxy render of an IR document
 dcomp render out/04-graph.json --renderer self -o out/render-self.png
 
@@ -25,6 +31,9 @@ dcomp sweep assets/samples/portrait.png \
 
 # Pareto figures + tables + metrics.json + index.html
 dcomp report results/sweep.jsonl -o report/
+
+# real-Desmos M2 report with the E2 agreement note
+dcomp report results/m2-desmos-graphic.jsonl -o report --e2 results/m2-e2.json
 
 # E1 (12 candidate expressions) and E2 (renderer agreement gate)
 dcomp exp e1 -o out/e1
@@ -43,9 +52,42 @@ cp .env.example .env
 Existing shell environment variables and `--api-key` take precedence. `.env`
 is gitignored — never commit it.
 
-See `logs/2026-12-24-m2-measurement.md` for the local self-render run. E1/E2
-still require a real `DESMOS_API_KEY`; until they run, no self-render number may
-be reported as a Desmos result (see E2 gate in `docs/06-evaluation.md`).
+See [`docs/14-m2-live-results.md`](docs/14-m2-live-results.md) for E1 findings,
+the 30-cell E2 agreement result, and the trial-key watermark limitation;
+`logs/2026-12-24-m2-measurement.md` records the earlier offline harness run.
+Until E2 passed, no self-render number was reported as a Desmos result; the
+E2 gate remains documented in `docs/06-evaluation.md`.
+
+---
+
+## Studio UI (`dcomp ui`)
+
+`dcomp ui` serves a dependency-free local dashboard (stdlib HTTP server + plain
+HTML/CSS/JS, no build step, binds `127.0.0.1` by default) for inspecting any
+run under `out/`:
+
+```bash
+.venv/bin/dcomp ui -o out --port 8765
+# open http://127.0.0.1:8765/
+```
+
+- Sidebar lists every discovered run (searchable, newest first) with a
+  thumbnail and self/Desmos badges.
+- **Image progression** shows reference, quantized labels, self render, and
+  real Desmos screenshot side by side, plus any future image artifacts as they
+  appear. Images auto-refresh every 1.5 s while a run is selected.
+- **Metrics** are computed on demand from `00-pre.png` against
+  `render-self.png` / `render-desmos.png`.
+- **All artifacts** is discovered dynamically from the run directory: images
+  render inline, JSON/text files get Preview/Raw links, so new pipeline stages
+  show up without UI changes. (`viewer.html` is intentionally never served
+  because it can contain an API key.)
+- **Budget & source**, **Config & timings**, **Layers**, and **Warnings** are
+  read from `04-graph.json`.
+- **New run** builds the config form dynamically from the `RunConfig` dataclass
+  and starts the pipeline in a background thread; artifacts stream into the
+  view as each stage writes them. Optional live Desmos screenshot capture uses
+  `DESMOS_API_KEY` from `.env`.
 
 ---
 
@@ -113,6 +155,7 @@ default tier, not the fallback.
 | [11-repo-layout.md](docs/11-repo-layout.md) | File tree, modules, CLI surface, dependencies |
 | [12-glossary.md](docs/12-glossary.md) | Terms |
 | [13-concepts-and-why.md](docs/13-concepts-and-why.md) | **Learning doc** — every technique we use, why it earns its place, and what we rejected |
+| [14-m2-live-results.md](docs/14-m2-live-results.md) | E1 findings, E2 agreement (`r=0.99247`), live Desmos report usage, watermark caveat |
 
 ---
 

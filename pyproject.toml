@@ -57,6 +57,7 @@ name = "Layered architecture"
 type = "layers"
 layers = [
     "dcomp.cli",
+    "dcomp.studio",
     "dcomp.evaluate",
     "dcomp.pipeline",
     "dcomp.assemble | dcomp.fit",

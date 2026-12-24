@@ -447,7 +447,12 @@ def _html_index(
 """
 
 
-def generate_report(rows: list[dict[str, Any]], out_dir: str | Path = "report") -> Path:
+def generate_report(
+    rows: list[dict[str, Any]],
+    out_dir: str | Path = "report",
+    *,
+    e2_result: dict[str, Any] | None = None,
+) -> Path:
     """Write report/ with figures, tables, metrics.json, methods and index.html."""
     target = Path(out_dir)
     figures = target / "figures"
@@ -457,6 +462,17 @@ def generate_report(rows: list[dict[str, Any]], out_dir: str | Path = "report") 
 
     aggregates = aggregate_rows(rows)
     table_md = _table_markdown(rows)
+    e2_lines: list[str] = []
+    if e2_result:
+        e2_r = e2_result.get("pearson_r")
+        e2_r_text = f"{float(e2_r):.4f}" if e2_r is not None else "nan"
+        e2_lines = [
+            f"- E2 self-render agreement: Pearson r = {e2_r_text} over "
+            f"{e2_result.get('n_matched', 0)} matched configs "
+            f"(threshold {e2_result.get('threshold', 0.95)}, "
+            f"passed={e2_result.get('passed')})",
+            f"- E2 decision: {e2_result.get('decision', '')}",
+        ]
     methods_md = "\n".join(
         [
             "# Methods",
@@ -473,6 +489,7 @@ def generate_report(rows: list[dict[str, Any]], out_dir: str | Path = "report") 
             "- aggregation: median + IQR across images; bootstrap 95% CI (n=1000, seed=0)",
             "- seeds are fixed in every cell; each row's cell hash covers image hash, config,",
             "  renderer and code_version",
+            *e2_lines,
             "",
             "## Threats to validity",
             "- Screenshot resolution is forced to the preprocessed reference size.",

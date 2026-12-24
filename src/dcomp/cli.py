@@ -26,6 +26,7 @@ from dcomp.evaluate.sweep import (
 from dcomp.ir import load_document
 from dcomp.pipeline import overlay_data_uri, run_pipeline
 from dcomp.render import render_desmos, save_self_render
+from dcomp.studio import serve as serve_studio
 
 app = typer.Typer(
     name="dcomp",
@@ -238,7 +239,9 @@ def render_cmd(
             tier = str(doc.metadata.config.get("tier", "polygon"))
             precision = int(doc.metadata.config.get("precision", 3))
             emit_result = emit_document(doc, tier=tier, precision=precision)
-            html_text = render_viewer_html(doc, emit_result.expressions, api_key=key)
+            html_text = render_viewer_html(
+                doc, emit_result.expressions, api_key=key, screenshot=True
+            )
             target.parent.mkdir(parents=True, exist_ok=True)
             elapsed = render_desmos(doc, html_text, target, api_key=key, timeout_ms=timeout_ms)
             written = target
@@ -379,13 +382,18 @@ def report_cmd(
         typer.Argument(exists=True, dir_okay=False, readable=True, help="Sweep JSONL."),
     ],
     out: Annotated[Path, typer.Option("--out", "-o", help="Report directory.")] = Path("report"),
+    e2: Annotated[
+        Path | None,
+        typer.Option("--e2", exists=True, dir_okay=False, help="Optional E2 result JSON."),
+    ] = None,
 ) -> None:
     """Generate figures, tables and index.html from sweep JSONL."""
     try:
         rows = load_sweep_rows(results)
         if not rows:
             raise ValueError(f"no rows in {results}")
-        index = generate_report(rows, out)
+        e2_result = json.loads(e2.read_text(encoding="utf-8")) if e2 is not None else None
+        index = generate_report(rows, out, e2_result=e2_result)
     except (ValueError, OSError) as exc:
         typer.echo(f"ERROR: {exc}", err=True)
         raise typer.Exit(code=2) from exc
@@ -438,6 +446,24 @@ def exp_e2_cmd(
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text + "\n", encoding="utf-8")
     typer.echo(text)
+
+
+@app.command("ui")
+def ui_cmd(
+    out_dir: Annotated[
+        Path, typer.Option("--out", "-o", help="Directory containing run artifacts.")
+    ] = Path("out"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address."),
+    port: int = typer.Option(8765, "--port", min=0, max=65535, help="Port (0 = random)."),
+) -> None:
+    """Serve the local studio dashboard to inspect pipeline runs visually."""
+    try:
+        serve_studio(out_dir, project_root=Path.cwd(), host=host, port=port)
+    except OSError as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    except KeyboardInterrupt:
+        pass
 
 
 def main() -> None:

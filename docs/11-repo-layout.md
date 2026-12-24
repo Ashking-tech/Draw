@@ -62,6 +62,10 @@ draw/
 │   │   ├── sweep.py             # grid, JSONL, process pool, resume
 │   │   └── report.py            # figures + tables from JSONL
 │   │
+│   ├── studio/                  # dcomp ui: stdlib local dashboard
+│   │   ├── state.py             # run discovery, artifacts, metrics, config schema
+│   │   └── server.py            # HTTP API, artifact serving, background jobs
+│   │
 │   └── refine/                  # optional extra, never imported by base
 │       ├── saliency.py
 │       ├── budget.py            # error-greedy reallocation
@@ -69,7 +73,11 @@ draw/
 │       └── torch_poly_raster.py # fallback differentiable rasterizer
 │
 ├── web/
-│   └── viewer.example.html      # __API_KEY__ placeholder
+│   ├── viewer.example.html      # __API_KEY__ placeholder
+│   └── studio/                  # dcomp ui frontend (no build step)
+│       ├── index.html
+│       ├── style.css
+│       └── app.js
 │
 ├── assets/samples/              # 10 pre-registered images + manifest.json
 ├── tests/
@@ -121,6 +129,7 @@ dcomp render  out/04-graph.json --renderer desmos|self -o out/render.png
 dcomp eval    --render out/render-desmos.png --reference out/00-pre.png
 dcomp sweep   --images assets/samples/*.png --grid grid.yaml -o results/run.jsonl
 dcomp report  results/run.jsonl -o report/
+dcomp ui      -o out [--port 8765]   # local visual inspector
 
 # hygiene
 dcomp validate out/04-graph.json

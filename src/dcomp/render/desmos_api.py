@@ -79,6 +79,8 @@ def render_desmos_html(
             page.evaluate(
                 "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
             )
+            # Desmos draws expressions asynchronously after setExpressions.
+            page.wait_for_timeout(750)
             started = time.perf_counter()
             page.screenshot(
                 path=str(target),

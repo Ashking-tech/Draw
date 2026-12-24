@@ -1,21 +1,24 @@
-"""Tier P emitter: one filled+stroked polygon expression per color layer."""
+"""Tier P emitter: one filled+stroked polygon expression per outer ring."""
 
 from __future__ import annotations
 
 import json
 
 from dcomp.emit.base import EmitResult, Expression
-from dcomp.emit.latex import polygon_multi_latex
+from dcomp.emit.latex import polygon_latex
 from dcomp.emit.textfile import render_graph_text
 from dcomp.ir.model import Budget, Document, Layer
 
 
 class TierPEmitter:
-    """Emit one polygon expression per IR layer.
+    """Emit one closed ``polygon(...)`` expression per outer ring.
 
-    Desmos polygons are single closed loops. Each layer expression carries
-    one point list per outer ring (the multi-polygon form); holes are handled
-    by paint-over, with layers ordered so enclosing layers draw first.
+    E1 verified that Desmos ``polygon`` takes a single ring (flat point
+    arguments or one point list); ``polygon([ring1], [ring2])`` connects
+    corresponding vertices with line segments instead of drawing two rings.
+    Multiple outer rings are therefore emitted as separate expressions in the
+    same layer color. Holes are handled by paint-over, with layers ordered so
+    enclosing layers draw first.
     """
 
     tier = "polygon"
@@ -33,27 +36,27 @@ class TierPEmitter:
             outers = [ring for ring in layer.rings if ring.role == "outer"]
             if not outers:
                 raise ValueError(f"layer {layer.id}: no outer rings")
-            polygons: list[list[tuple[float, float]]] = []
-            for ring in outers:
+            for ring_index, ring in enumerate(outers, start=1):
                 points = ring.sampled if ring.sampled is not None else ring.vertices
                 if len(points) < 3:
                     raise ValueError(
                         f"layer {layer.id} ring {ring.id}: polygon needs at least 3 points"
                     )
-                polygons.append([(float(x), float(y)) for x, y in points])
-                vertex_total += len(points)
-            expressions.append(
-                Expression(
-                    id=layer.id,
-                    latex=polygon_multi_latex(polygons, self.precision),
-                    color=layer.color.hex,
-                    fill_opacity=layer.fill_opacity,
-                    line_opacity=layer.opacity,
-                    lines=True,
-                    fill=True,
+                coords = [(float(x), float(y)) for x, y in points]
+                vertex_total += len(coords)
+                expr_id = layer.id if len(outers) == 1 else f"{layer.id}__r{ring_index:02d}"
+                expressions.append(
+                    Expression(
+                        id=expr_id,
+                        latex=polygon_latex(coords, self.precision),
+                        color=layer.color.hex,
+                        fill_opacity=layer.fill_opacity,
+                        line_opacity=layer.opacity,
+                        lines=True,
+                        fill=True,
+                    )
                 )
-            )
-            layers_by_expr[layer.id] = layer
+                layers_by_expr[expr_id] = layer
 
         if not expressions:
             raise ValueError("emitter produced no expressions")

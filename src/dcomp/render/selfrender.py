@@ -51,21 +51,29 @@ def render_self_array(doc: Document) -> np.ndarray:
         outers = [ring for ring in layer.rings if ring.role == "outer"]
         if not outers:
             continue
-        polygons = [_ring_points_px(ring, doc) for ring in outers]
-
-        if layer.fill_opacity > 0:
-            mask = np.zeros((height, width), dtype=np.uint8)
-            cv2.fillPoly(mask, polygons, 255, shift=_SHIFT, lineType=cv2.LINE_AA)
-            _composite(canvas, mask, color, layer.fill_opacity)
-
-        if layer.opacity > 0:
-            mask = np.zeros((height, width), dtype=np.uint8)
-            thickness = max(1, int(round(1.5)))
-            for poly in polygons:
+        # Tier P emits one expression (and therefore one paint operation) per
+        # outer ring, so mirror that order here instead of filling all rings
+        # of a layer into one mask (overlapping rings would otherwise cancel
+        # under OpenCV's multi-contour fill rule).
+        for ring in outers:
+            poly = _ring_points_px(ring, doc)
+            if layer.fill_opacity > 0:
+                mask = np.zeros((height, width), dtype=np.uint8)
+                cv2.fillPoly(mask, [poly], 255, shift=_SHIFT, lineType=cv2.LINE_AA)
+                _composite(canvas, mask, color, layer.fill_opacity)
+            if layer.opacity > 0:
+                mask = np.zeros((height, width), dtype=np.uint8)
+                thickness = max(1, int(round(1.5)))
                 cv2.polylines(
-                    mask, [poly], True, 255, thickness=thickness, shift=_SHIFT, lineType=cv2.LINE_AA
+                    mask,
+                    [poly],
+                    True,
+                    255,
+                    thickness=thickness,
+                    shift=_SHIFT,
+                    lineType=cv2.LINE_AA,
                 )
-            _composite(canvas, mask, color, layer.opacity)
+                _composite(canvas, mask, color, layer.opacity)
 
     return canvas
 

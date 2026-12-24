@@ -15,6 +15,7 @@ import yaml
 
 from dcomp import __version__
 from dcomp.config import RunConfig
+from dcomp.emit import emit_document, render_viewer_html
 from dcomp.evaluate.metrics import compute_metrics
 from dcomp.ir.io import load_document
 from dcomp.pipeline import run_pipeline
@@ -110,7 +111,12 @@ def run_cell(spec: SweepSpec, *, api_key: str | None = None) -> dict[str, Any]:
             artifacts["self"] = str(render_path)
         elif spec.renderer == "desmos":
             key = api_key or _WORKER_API_KEY or os.environ.get("DESMOS_API_KEY")
-            html_text = (out_dir / "viewer.html").read_text(encoding="utf-8")
+            tier = str(doc.metadata.config.get("tier", "polygon"))
+            precision = int(doc.metadata.config.get("precision", 3))
+            emit_result = emit_document(doc, tier=tier, precision=precision)
+            html_text = render_viewer_html(
+                doc, emit_result.expressions, api_key=key, screenshot=True
+            )
             render_path = out_dir / "render-desmos.png"
             render_desmos(doc, html_text, render_path, api_key=key)
             artifacts["desmos"] = str(render_path)

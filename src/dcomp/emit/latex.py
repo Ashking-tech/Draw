@@ -28,24 +28,3 @@ def polygon_latex(points: Sequence[tuple[float, float]], precision: int = 3) -> 
         raise ValueError(f"polygon needs at least 3 points, got {len(points)}")
     body = ",".join(format_point(float(x), float(y), precision) for x, y in points)
     return f"\\operatorname{{polygon}}\\left({body}\\right)"
-
-
-def polygon_multi_latex(
-    polygons: Sequence[Sequence[tuple[float, float]]], precision: int = 3
-) -> str:
-    """One polygon expression covering several disjoint outer rings.
-
-    A single ring uses the flat argument form; multiple rings use one point
-    list per ring, i.e. ``polygon([(x,y),...],[(x,y),...])``.
-    """
-    if not polygons:
-        raise ValueError("polygon needs at least one ring")
-    if len(polygons) == 1:
-        return polygon_latex(polygons[0], precision)
-    groups: list[str] = []
-    for points in polygons:
-        if len(points) < 3:
-            raise ValueError(f"polygon needs at least 3 points, got {len(points)}")
-        body = ",".join(format_point(float(x), float(y), precision) for x, y in points)
-        groups.append(f"\\left[{body}\\right]")
-    return f"\\operatorname{{polygon}}\\left({','.join(groups)}\\right)"

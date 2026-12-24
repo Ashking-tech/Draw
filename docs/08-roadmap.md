@@ -14,7 +14,7 @@ Estimates are for one focused developer. They assume the spec is settled
       portrait, logo/mark, landscape, line art, busy texture, low contrast,
       high-contrast graphic, text-heavy, near-monochrome, wide aspect.
       **Pre-register this list** — no adding flattering images later.
-- [ ] Desmos API key obtained; `viewer.example.html` renders a hardcoded
+- [x] Desmos API key obtained; `viewer.example.html` renders a hardcoded
       expression.
 
 **Gate:** `dcomp validate` round-trips a hand-written IR file; viewer shows a
@@ -47,18 +47,21 @@ that unmistakably shows the portrait. No manual editing. Under 60 s.
 Nothing gets tuned before this exists.
 
 - [x] `render/selfrender.py` — Cairo or `cv2.fillPoly` over the IR.
-- [x] `render/desmos_api.py` — Playwright: serve viewer on localhost, wait for
-      render-complete, `screenshot({width,height})` at reference resolution.
-      (Implemented; live run blocked on API key.)
+- [x] `render/desmos_api.py` — Playwright: load self-contained viewer HTML,
+      wait for render-complete, `screenshot({width,height})` at reference
+      resolution. Live-verified with a real key; trial-key watermark noted.
 - [x] `evaluate/metrics.py` — SSIM, MS-SSIM, boundary IoU, mean ΔE, seam ΔE.
 - [x] `evaluate/sweep.py` — resumable JSONL, process pool, cell hashing.
 - [x] `report/` generator — Pareto figure + config table.
-- [ ] **E1** (what one expression can plot) and **E2** (renderer agreement).
-      Runners implemented (`dcomp exp e1|e2`); live execution blocked on a
-      `DESMOS_API_KEY`. Self-render local sweep/report ran offline.
+- [x] **E1** (what one expression can plot) and **E2** (renderer agreement).
+      Live results: 12/12 E1 candidates rendered; 30 matched Desmos/self cells
+      give Pearson `r = 0.99247` (threshold 0.95), so self-render is allowed as
+      a proxy. Details: [14](14-m2-live-results.md).
 
 **Gate (S3):** a Pareto plot from real Desmos renders for one image, with a
 stated self-render agreement coefficient. E1 answered in writing.
+Status: **met** — `report/` from `results/m2-desmos-graphic.jsonl`, E2
+`r = 0.99247`, E1 writeup in [14](14-m2-live-results.md).
 
 ---
 

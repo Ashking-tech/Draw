@@ -23,8 +23,13 @@ def render_viewer_html(
     *,
     api_key: str | None = None,
     overlay_data_uri: str | None = None,
+    screenshot: bool = False,
 ) -> str:
-    """Return a self-contained viewer page with expressions inlined."""
+    """Return a self-contained viewer page with expressions inlined.
+
+    ``screenshot=True`` hides all calculator chrome so a viewport-sized
+    screenshot contains only the graph paper (used by the Desmos renderer).
+    """
     key = api_key if api_key else _API_PLACEHOLDER
     bounds = doc.coordinate_system.view_bounds
     bounds_obj = {
@@ -36,6 +41,25 @@ def render_viewer_html(
     expr_json = _script_json([expr.to_dict() for expr in expressions])
     bounds_json = _script_json(bounds_obj)
     title = html.escape(f"dcomp viewer — {len(expressions)} expressions", quote=True)
+
+    if screenshot:
+        calc_options = (
+            "        expressions: false,\n"
+            "        settingsMenu: false,\n"
+            "        border: false,\n"
+            "        lockViewport: true,\n"
+            "        folders: false,\n"
+            "        keypad: false,\n"
+            "        zoomButtons: false\n"
+        )
+    else:
+        calc_options = (
+            "        expressions: true,\n"
+            "        settingsMenu: false,\n"
+            "        border: false,\n"
+            "        lockViewport: false,\n"
+            "        folders: false\n"
+        )
 
     overlay_markup = ""
     overlay_css = ""
@@ -80,12 +104,7 @@ def render_viewer_html(
       box.textContent = "Desmos API script did not load. Provide a real API key via --api-key.";
     }} else {{
       const calc = Desmos.GraphingCalculator(document.getElementById("calc"), {{
-        expressions: true,
-        settingsMenu: false,
-        border: false,
-        lockViewport: false,
-        folders: false
-      }});
+{calc_options}      }});
       calc.setMathBounds(BOUNDS);
       calc.setExpressions(EXPRESSIONS);
       window.__CALC__ = calc;

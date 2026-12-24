@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from dcomp.emit import TierPEmitter, emit_document, render_viewer_html
-from dcomp.emit.latex import format_number, polygon_latex, polygon_multi_latex
+from dcomp.emit.latex import format_number, polygon_latex
 from dcomp.ir.io import document_to_dict, load_document
 from dcomp.ir.model import Document
 
@@ -31,16 +31,6 @@ def test_polygon_latex_exact() -> None:
     )
     with pytest.raises(ValueError, match="at least 3"):
         polygon_latex([(0, 0), (1, 1)])
-
-
-def test_polygon_multi_latex_forms() -> None:
-    tri = [(0, 0), (1, 0), (0, 1)]
-    assert polygon_multi_latex([tri], precision=2) == polygon_latex(tri, precision=2)
-    multi = polygon_multi_latex([tri, [(2, 2), (3, 2), (2, 3)]], precision=1)
-    assert multi.startswith("\\operatorname{polygon}\\left(\\left[")
-    assert multi.count("\\left[") == 2
-    with pytest.raises(ValueError):
-        polygon_multi_latex([])
 
 
 def test_tier_p_emits_golden_triangle() -> None:
@@ -72,7 +62,7 @@ def test_tier_p_is_deterministic() -> None:
     assert first == second
 
 
-def test_tier_p_one_expression_per_layer_with_multiple_rings() -> None:
+def test_tier_p_one_expression_per_outer_ring() -> None:
     data = copy.deepcopy(document_to_dict(load_document(GOLDEN)))
     ring = copy.deepcopy(data["layers"][0]["rings"][0])
     ring["id"] = "r0001/b"
@@ -84,9 +74,13 @@ def test_tier_p_one_expression_per_layer_with_multiple_rings() -> None:
     doc = Document.model_validate(data)
 
     result = emit_document(doc, tier="polygon", precision=3)
-    assert len(result.expressions) == 1
-    assert "\\left[" in result.expressions[0].latex
-    assert result.budget.expressions == 1
+    assert len(result.expressions) == 2
+    assert all("\\left[" not in expr.latex for expr in result.expressions)
+    assert result.expressions[0].id == "r0001__r01"
+    assert result.expressions[1].id == "r0001__r02"
+    assert result.expressions[0].color == result.expressions[1].color
+    assert result.budget.expressions == 2
+    assert result.budget.fills == 2
     assert result.budget.vertices == 6
 
 
