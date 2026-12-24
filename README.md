@@ -32,6 +32,17 @@ dcomp exp e2 --self results/self.jsonl --desmos results/desmos.jsonl \
   -o results/e2.json
 ```
 
+Desmos API key setup:
+
+```bash
+cp .env.example .env
+# edit .env and set DESMOS_API_KEY=your-key
+```
+
+`dcomp` automatically loads `.env` from the current directory (or repo root).
+Existing shell environment variables and `--api-key` take precedence. `.env`
+is gitignored — never commit it.
+
 See `logs/2026-12-24-m2-measurement.md` for the local self-render run. E1/E2
 still require a real `DESMOS_API_KEY`; until they run, no self-render number may
 be reported as a Desmos result (see E2 gate in `docs/06-evaluation.md`).

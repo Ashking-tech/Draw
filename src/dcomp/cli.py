@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from dcomp import __version__
 from dcomp.config import resolve_config
 from dcomp.emit import emit_document, render_viewer_html
+from dcomp.env import load_dotenv
 from dcomp.evaluate.experiments import e2_from_files, run_e1
 from dcomp.evaluate.metrics import compute_metrics
 from dcomp.evaluate.report import generate_report
@@ -440,6 +441,7 @@ def exp_e2_cmd(
 
 
 def main() -> None:
+    load_dotenv()
     app()
 
 
