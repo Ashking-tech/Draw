@@ -27,6 +27,12 @@ from dcomp.ml.models import StrokeModelConfig, StrokePredictor
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("checkpoints/synthetic/smoke"))
+    parser.add_argument(
+        "--init-from",
+        type=Path,
+        default=None,
+        help="Optional earlier checkpoint to continue milestone training from.",
+    )
     parser.add_argument("--train-patches", type=int, default=1000)
     parser.add_argument("--val-patches", type=int, default=64)
     parser.add_argument("--steps", type=int, default=300)
@@ -179,6 +185,12 @@ def main() -> None:
     patch_cfg = SyntheticPatchConfig(max_strokes=args.milestone)
     model_cfg = StrokeModelConfig()
     model = StrokePredictor(model_cfg).to(device)
+    if args.init_from is not None:
+        payload = torch.load(args.init_from, map_location="cpu", weights_only=False)
+        if not isinstance(payload, dict) or "model_state" not in payload:
+            raise ValueError(f"{args.init_from} is not a stroke model checkpoint")
+        model.load_state_dict(payload["model_state"])
+        print(f"initialized weights from {args.init_from}", flush=True)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
 
     def lr_lambda(step: int) -> float:
@@ -270,6 +282,7 @@ def main() -> None:
         "steps": args.steps,
         "seed": args.seed,
         "milestone": args.milestone,
+        "init_from": str(args.init_from) if args.init_from is not None else None,
         "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
         "val_metrics": val_metrics,
     }
@@ -282,6 +295,7 @@ def main() -> None:
         "train_patches": args.train_patches,
         "val_patches": args.val_patches,
         "milestone": args.milestone,
+        "init_from": str(args.init_from) if args.init_from is not None else None,
         "val": val_metrics,
     }
     (args.out / "metrics.json").write_text(

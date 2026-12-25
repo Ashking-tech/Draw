@@ -73,6 +73,11 @@ visual error with fewer strokes.
 7. **Demo / Desmos key**
    - Start with a minimal local demo using the existing generated `viewer.html`
      pattern; extend the local studio/server with upload + plot later.
+   - Current `dcomp demo` serves a minimal local before/after upload page
+     (`web/demo/`): upload or sample -> XDoG line map -> tiled model ->
+     merged strokes -> original/model/line-map PNGs, stats, PNG/JSON download.
+     It does not serve generated `viewer.html`; plotting the result on Desmos
+     from this upload page is still pending.
    - `DESMOS_API_KEY` is read from the environment/`.env` server-side and
      injected into locally generated HTML only. Never commit `.env`, keys, or
      generated `viewer.html`.
@@ -108,8 +113,21 @@ visual error with fewer strokes.
       on local RTX 3050 (73 s). Train loss fell from 0.90 to 0.40
       (coordinate L1 0.052 on the train step); val loss 0.73 / coord L1 0.078
       with rough but recognizable val strokes (overfit expected; scaling next).
-- [ ] Phase 2 milestones (1 → 3 → 10 strokes) and scaled training run
-- [ ] Phase 3: XDoG line map, tiled inference, seam merge/dedupe, upload demo
+- [x] Phase 2 milestones (1 → 3 → 10 strokes) and scaled training run:
+      5000 train / 128 val synthetic patches; milestone-1/3/10 chain plus a
+      1500-step continuation (3.10M params, local RTX 3050). Final checkpoint
+      `checkpoints/synthetic/scaled/model.pt` (gitignored); val coord L1
+      0.0439, existence acc 0.742, matched 3.98 strokes/patch (rough synthetic
+      predictions; still fragmented on real images).
+- [x] Phase 3 inference foundations: XDoG line map (`trace/xdog.py`), tiled
+      64×64 stride-56 patch inference + seam dedupe (`ml/inference.py`,
+      `ml/merge.py`), and minimal local before/after upload demo
+      (`dcomp demo`, `web/demo/`). Smoke test on `assets/samples/lineart.png`:
+      42 patches, 146 kept curves, F1@2px 0.61, Chamfer 2.40 px vs extracted
+      lines (~0.1 s inference on CPU after warm-up).
+- [ ] Phase 3 remaining: plot the uploaded image's merged strokes on Desmos
+      (end-to-end), stronger seam/endpoint merging, and real-image quality
+      beyond the synthetic-only model.
 - [ ] Phase 4: freeze 100-image test set, centerline classical baseline,
       allowed-art fine-tune, error-vs-stroke plot
 - [ ] Phase 5: clean demo, README/report with failure cases
@@ -144,6 +162,22 @@ Working target for the first end-to-end demo: keep a single graph under about
 
 # Phase 2: smoke/overfit run on fixed patches
 .venv/bin/python scripts/train_synthetic.py --train-patches 100 --steps 300
+
+# Phase 2: scaled milestone chain (see logs/2026-12-25-phase2-3.md)
+.venv/bin/python scripts/train_synthetic.py --train-patches 5000 --val-patches 128 \
+  --milestone 1 --steps 250 --batch-size 32 --lr 1e-3 \
+  --out checkpoints/synthetic/milestone1
+.venv/bin/python scripts/train_synthetic.py --train-patches 5000 --val-patches 128 \
+  --milestone 3 --steps 250 --batch-size 32 --lr 8e-4 \
+  --init-from checkpoints/synthetic/milestone1/model.pt \
+  --out checkpoints/synthetic/milestone3
+.venv/bin/python scripts/train_synthetic.py --train-patches 5000 --val-patches 128 \
+  --milestone 10 --steps 700 --batch-size 32 --lr 8e-4 \
+  --init-from checkpoints/synthetic/milestone3/model.pt \
+  --out checkpoints/synthetic/scaled
+
+# Phase 3: local before/after upload demo (uses newest scaled checkpoint)
+.venv/bin/dcomp demo --port 8766 --device cpu
 
 # tests
 .venv/bin/pytest -q

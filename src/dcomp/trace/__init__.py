@@ -10,6 +10,8 @@ from dcomp.trace.lineart import extract_line_mask as extract_line_mask
 from dcomp.trace.lineart import trace_line_regions as trace_line_regions
 from dcomp.trace.potrace import potrace_available, trace_mask_potrace
 from dcomp.trace.topology import assign_topology
+from dcomp.trace.xdog import extract_xdog_line_map as extract_xdog_line_map
+from dcomp.trace.xdog import extract_xdog_line_mask as extract_xdog_line_mask
 
 
 def _region_geometry(rings: list[TracedRing]) -> tuple[float, tuple[float, float, float, float]]:

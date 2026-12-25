@@ -608,6 +608,43 @@ def ui_cmd(
         pass
 
 
+@app.command("demo")
+def demo_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address."),
+    port: int = typer.Option(8766, "--port", min=0, max=65535, help="Port (0 = random)."),
+    checkpoint: Annotated[
+        Path | None,
+        typer.Option(
+            "--checkpoint",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Stroke model checkpoint (default: newest synthetic checkpoint).",
+        ),
+    ] = None,
+    device: str = typer.Option("auto", "--device", help="Inference device: auto, cpu, or cuda."),
+    max_side: int = typer.Option(
+        512, "--max-side", min=64, max=2048, help="Max processed image side."
+    ),
+) -> None:
+    """Serve the minimal before/after upload demo."""
+    from dcomp.studio.demo import serve_demo
+
+    try:
+        serve_demo(
+            host=host,
+            port=port,
+            checkpoint=checkpoint,
+            device=device,
+            max_side=max_side,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    except KeyboardInterrupt:
+        pass
+
+
 def main() -> None:
     load_dotenv()
     app()

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Inkline — before / after</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231c1a16'/%3E%3Cpath d='M6 18c4-8 7 6 10 0s6-6 10-2' fill='none' stroke='%23fff9ed' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/demo.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Inkline home">
+      <span class="brand-mark" aria-hidden="true">∿</span>
+      <span>
+        <strong>Inkline</strong>
+        <small>line art → Desmos curves</small>
+      </span>
+    </a>
+    <div id="model-pill" class="status-pill" title="Model status">checking model…</div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div class="intro-copy">
+        <span class="eyebrow">Local demo · synthetic model</span>
+        <h1>Drop an image.<br><em>See what the model draws.</em></h1>
+        <p class="lede">It extracts dark lines, tiles the picture into 64×64 patches, and lets the tiny stroke model redraw them as cubic curves. Expect rough results — that is the point of the experiment.</p>
+        <div class="flow" aria-label="Processing steps">
+          <span><b>01</b> upload</span>
+          <i>→</i>
+          <span><b>02</b> lines</span>
+          <i>→</i>
+          <span><b>03</b> curves</span>
+        </div>
+      </div>
+
+      <div class="uploader">
+        <label id="dropzone" class="dropzone" for="file-input" tabindex="0">
+          <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <span class="upload-icon" aria-hidden="true">＋</span>
+          <span class="drop-title"><strong>Choose an image</strong> or drag &amp; drop</span>
+          <span class="drop-hint">PNG, JPG, WebP · processed locally</span>
+        </label>
+        <div class="samples-block">
+          <div class="samples-head">
+            <span class="small-label">Or try a sample</span>
+            <span id="sample-status" class="small-note"></span>
+          </div>
+          <div id="samples" class="sample-row" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="error" class="error-card" hidden role="alert"></section>
+
+    <section id="viewer" class="viewer" hidden>
+      <div class="viewer-head">
+        <div>
+          <span class="eyebrow">Before / after</span>
+          <h2 id="result-title">Result</h2>
+        </div>
+        <div class="segmented" role="group" aria-label="Choose after image">
+          <button type="button" data-mode="model" class="active">Model line art</button>
+          <button type="button" data-mode="target">Extracted lines</button>
+        </div>
+      </div>
+
+      <div class="compare-card">
+        <div id="compare" class="compare" style="--pos: 50%">
+          <img id="before-img" alt="Original image" draggable="false">
+          <div id="after-layer" class="after-layer">
+            <img id="after-img" alt="Model line-art result" draggable="false">
+          </div>
+          <div id="divider" class="divider" aria-hidden="true"><span class="handle">↔</span></div>
+          <span class="tag tag-before">Before</span>
+          <span id="after-tag" class="tag tag-after">After · model</span>
+          <input id="compare-range" class="compare-input" type="range" min="0" max="100" value="50" step="0.5" aria-label="Before and after comparison position">
+        </div>
+        <p class="compare-hint">Drag across the image to compare.</p>
+      </div>
+
+      <div id="stats" class="stats-grid"></div>
+
+      <div class="actions">
+        <button id="download-png" type="button" class="button button-dark">Download PNG</button>
+        <button id="download-json" type="button" class="button">Download strokes JSON</button>
+        <button id="reset-btn" type="button" class="button button-ghost">Try another image</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Inkline · local research demo</span>
+    <span>No uploads leave this machine.</span>
+  </footer>
+
+  <div id="loading" class="loading-overlay" hidden aria-live="polite">
+    <div class="loading-card">
+      <span class="spinner" aria-hidden="true"></span>
+      <div>
+        <strong>Drawing curves…</strong>
+        <p id="loading-detail">Extracting lines and running the model.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/demo.js"></script>
+</body>
+</html>
