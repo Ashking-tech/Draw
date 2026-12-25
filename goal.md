@@ -76,8 +76,11 @@ visual error with fewer strokes.
    - Current `dcomp demo` serves a minimal local before/after upload page
      (`web/demo/`): upload or sample -> XDoG line map -> tiled model ->
      merged strokes -> original/model/line-map PNGs, stats, PNG/JSON download.
-     It does not serve generated `viewer.html`; plotting the result on Desmos
-     from this upload page is still pending.
+   - `Plot in Desmos` embeds a per-result graph generated server-side with the
+     existing stroke emitter/viewer (`/plot?id=...`), capped at 200 curves for
+     responsive updates. The API key is injected only into that generated page;
+     health/process JSON never contains it. Generated viewer files are never
+     served by the studio UI.
    - `DESMOS_API_KEY` is read from the environment/`.env` server-side and
      injected into locally generated HTML only. Never commit `.env`, keys, or
      generated `viewer.html`.
@@ -119,15 +122,15 @@ visual error with fewer strokes.
       `checkpoints/synthetic/scaled/model.pt` (gitignored); val coord L1
       0.0439, existence acc 0.742, matched 3.98 strokes/patch (rough synthetic
       predictions; still fragmented on real images).
-- [x] Phase 3 inference foundations: XDoG line map (`trace/xdog.py`), tiled
-      64×64 stride-56 patch inference + seam dedupe (`ml/inference.py`,
-      `ml/merge.py`), and minimal local before/after upload demo
-      (`dcomp demo`, `web/demo/`). Smoke test on `assets/samples/lineart.png`:
-      42 patches, 146 kept curves, F1@2px 0.61, Chamfer 2.40 px vs extracted
-      lines (~0.1 s inference on CPU after warm-up).
-- [ ] Phase 3 remaining: plot the uploaded image's merged strokes on Desmos
-      (end-to-end), stronger seam/endpoint merging, and real-image quality
-      beyond the synthetic-only model.
+- [x] Phase 3 end-to-end on real images: XDoG line map (`trace/xdog.py`),
+      tiled 64×64 stride-56 patch inference + seam dedupe
+      (`ml/inference.py`, `ml/merge.py`), minimal local before/after upload
+      demo (`dcomp demo`, `web/demo/`), and `Plot in Desmos` via existing
+      stroke emitter/viewer. Smoke test on `assets/samples/lineart.png`:
+      42 patches, 146 kept curves plotted on Desmos, F1@2px 0.61, Chamfer
+      2.40 px vs extracted lines (~0.1 s inference on CPU after warm-up).
+      Stronger endpoint/tangent seam joining and real-image quality remain
+      future improvements.
 - [ ] Phase 4: freeze 100-image test set, centerline classical baseline,
       allowed-art fine-tune, error-vs-stroke plot
 - [ ] Phase 5: clean demo, README/report with failure cases

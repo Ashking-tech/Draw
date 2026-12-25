@@ -7,6 +7,8 @@ const state = {
   title: 'Result',
   busy: false,
   samples: [],
+  desmosAvailable: false,
+  plotOpen: false,
 };
 
 const els = {
@@ -29,6 +31,11 @@ const els = {
   downloadPng: $('#download-png'),
   downloadJson: $('#download-json'),
   resetBtn: $('#reset-btn'),
+  plotBtn: $('#plot-btn'),
+  plotOpen: $('#plot-open'),
+  desmosPanel: $('#desmos-panel'),
+  desmosFrame: $('#desmos-frame'),
+  desmosNote: $('#desmos-note'),
 };
 
 function setModelPill(status) {
@@ -50,11 +57,57 @@ async function loadHealth() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'health check failed');
     setModelPill(data.model);
+    state.desmosAvailable = Boolean(data.desmos?.available);
   } catch (error) {
+    state.desmosAvailable = false;
     els.modelPill.textContent = 'server offline';
     els.modelPill.className = 'status-pill missing';
     els.modelPill.title = String(error);
   }
+  syncDesmosControls();
+}
+
+function closeDesmosPanel() {
+  state.plotOpen = false;
+  els.desmosPanel.hidden = true;
+  els.plotBtn.textContent = 'Plot in Desmos';
+  els.plotOpen.hidden = true;
+  els.desmosFrame.removeAttribute('src');
+}
+
+function syncDesmosControls() {
+  if (!els.plotBtn) return;
+  if (!state.result) return;
+  const available = state.desmosAvailable && Boolean(state.result.plot_url);
+  els.plotBtn.disabled = !available;
+  if (!available) {
+    closeDesmosPanel();
+    els.desmosNote.textContent = state.result.desmos?.available === false || !state.desmosAvailable
+      ? 'Add DESMOS_API_KEY to .env, then restart "dcomp demo" to enable plotting.'
+      : 'Uses the same cubic strokes shown in the comparison above.';
+    return;
+  }
+  if (!state.plotOpen) {
+    const count = state.result.stats?.stroke_count ?? 0;
+    els.desmosNote.textContent = `Plot all ${count} predicted cubic curves on an interactive Desmos graph.`;
+  }
+}
+
+function toggleDesmosPanel() {
+  if (!state.result || !state.desmosAvailable || !state.result.plot_url) return;
+  if (state.plotOpen) {
+    closeDesmosPanel();
+    els.desmosNote.textContent = `Plot all ${state.result.stats?.stroke_count ?? 0} predicted cubic curves on an interactive Desmos graph.`;
+    return;
+  }
+  state.plotOpen = true;
+  els.desmosFrame.src = state.result.plot_url;
+  els.plotOpen.href = state.result.plot_url;
+  els.plotOpen.hidden = false;
+  els.desmosPanel.hidden = false;
+  els.plotBtn.textContent = 'Hide Desmos graph';
+  els.desmosNote.textContent = `Plotted ${state.result.stats?.stroke_count ?? 0} cubic curves on Desmos.`;
+  els.desmosPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function loadSamples() {
@@ -142,7 +195,10 @@ async function processBlob(blob, title) {
     state.result = data;
     state.mode = 'model';
     state.title = title || 'Result';
+    state.desmosAvailable = Boolean(data.desmos?.available);
+    closeDesmosPanel();
     renderResult();
+    syncDesmosControls();
     setModelPill({ available: true, checkpoint: data.model?.checkpoint || '', device: data.model?.device || '' });
   } catch (error) {
     showError(error.message || String(error));
@@ -183,8 +239,17 @@ function renderResult() {
   updateAfterMode();
   setComparePosition(50);
   const stats = result.stats || {};
+  const rawCount = Number(stats.candidate_strokes);
+  const keptCount = Number(stats.stroke_count);
+  const maxCount = Number(stats.max_strokes);
+  const curveNote =
+    maxCount > 0 && keptCount >= maxCount && rawCount > keptCount
+      ? `${rawCount} raw · capped at ${maxCount} for Desmos`
+      : rawCount > keptCount
+        ? `${rawCount} raw · ${rawCount - keptCount} duplicates merged`
+        : `${stats.candidate_strokes ?? '—'} raw candidates`;
   const tiles = [
-    ['Curves', String(stats.stroke_count ?? '—'), `${stats.candidate_strokes ?? '—'} raw candidates`],
+    ['Curves', String(stats.stroke_count ?? '—'), curveNote],
     ['Patches', String(stats.patch_count ?? '—'), '64×64 tiles'],
     ['Time', formatMs(stats.processing_ms), `inference ${formatMs(stats.inference_ms)}`],
     ['Line match', stats.f1_at_2px != null ? `${Math.round(stats.f1_at_2px * 100)}%` : '—', 'F1 @ 2px vs lines'],
@@ -208,6 +273,7 @@ function renderResult() {
 }
 
 function resetView() {
+  closeDesmosPanel();
   state.result = null;
   state.mode = 'model';
   state.title = 'Result';
@@ -304,6 +370,7 @@ $$('.segmented button').forEach((button) => {
 els.downloadPng.addEventListener('click', downloadCurrentPng);
 els.downloadJson.addEventListener('click', downloadStrokes);
 els.resetBtn.addEventListener('click', resetView);
+els.plotBtn.addEventListener('click', toggleDesmosPanel);
 
 // Boot
 loadHealth();

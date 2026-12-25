@@ -5,9 +5,12 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import threading
 import time
 import traceback
+import uuid
+from collections import OrderedDict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -84,6 +87,8 @@ class DemoState:
         checkpoint: str | Path | None = None,
         device: str = "auto",
         max_side: int = 512,
+        api_key: str | None = None,
+        max_plots: int = 32,
     ) -> None:
         self.project_root = (
             Path(project_root).resolve() if project_root is not None else Path.cwd().resolve()
@@ -97,9 +102,13 @@ class DemoState:
             ).resolve()
         self.device = device
         self.max_side = int(max_side)
+        self.api_key = api_key if api_key is not None else os.environ.get("DESMOS_API_KEY")
         self._model: Any = None
         self._model_error: str | None = None
         self._lock = threading.Lock()
+        self._plots: OrderedDict[str, Any] = OrderedDict()
+        self._plots_lock = threading.Lock()
+        self._max_plots = max(1, int(max_plots))
         self._samples = self._load_manifest()
 
     def _load_manifest(self) -> list[dict[str, Any]]:
@@ -160,6 +169,32 @@ class DemoState:
             "device": self.device,
         }
 
+    def desmos_status(self) -> dict[str, Any]:
+        return {"available": bool(self.api_key)}
+
+    def _store_plot(self, document: Any) -> str:
+        plot_id = uuid.uuid4().hex
+        with self._plots_lock:
+            self._plots[plot_id] = document
+            while len(self._plots) > self._max_plots:
+                self._plots.popitem(last=False)
+        return plot_id
+
+    def plot_html(self, plot_id: str) -> str:
+        """Render a self-contained Desmos viewer for a processed result."""
+        if not plot_id:
+            raise ValueError("missing plot id")
+        if not self.api_key:
+            raise RuntimeError("DESMOS_API_KEY is not set; add it to .env and restart dcomp demo")
+        with self._plots_lock:
+            document = self._plots.get(plot_id)
+        if document is None:
+            raise KeyError("plot not found; process an image first")
+        from dcomp.emit.strokes import emit_stroke_document, render_stroke_viewer_html
+
+        emitted = emit_stroke_document(document)
+        return render_stroke_viewer_html(document, emitted, api_key=self.api_key)
+
     def _get_model(self) -> Any:
         if self._model is not None:
             return self._model
@@ -178,7 +213,7 @@ class DemoState:
         data: bytes,
         *,
         threshold: float = 0.5,
-        max_strokes: int = 400,
+        max_strokes: int = 200,
     ) -> dict[str, Any]:
         if not data:
             raise ValueError("empty image upload")
@@ -229,6 +264,7 @@ class DemoState:
             after_gray = ((1.0 - coverage) * 255.0).clip(0, 255).astype(np.uint8)
             target_image = Image.fromarray(np.repeat(target_gray[..., None], 3, axis=2))
             after_image = Image.fromarray(np.repeat(after_gray[..., None], 3, axis=2))
+            plot_id = self._store_plot(result.document)
             payload = {
                 "version": __version__,
                 "width": width,
@@ -237,9 +273,12 @@ class DemoState:
                 "target": _data_uri(target_image),
                 "after": _data_uri(after_image),
                 "strokes": result.document.to_json_dict(),
+                "plot_id": plot_id,
+                "plot_url": f"/plot?id={plot_id}",
                 "stats": {
                     "stroke_count": len(result.document.strokes),
                     "candidate_strokes": result.candidate_strokes,
+                    "max_strokes": max_strokes,
                     "patch_count": result.patch_count,
                     "processing_ms": round((time.perf_counter() - started) * 1000.0, 1),
                     "inference_ms": round(result.inference_ms, 1),
@@ -251,6 +290,7 @@ class DemoState:
                     "checkpoint": self.model_status()["checkpoint"],
                     "device": str(next(model.parameters()).device),
                 },
+                "desmos": self.desmos_status(),
             }
         return payload
 
@@ -325,8 +365,20 @@ class DemoHandler(BaseHTTPRequestHandler):
                         "ok": True,
                         "version": __version__,
                         "model": self.server.state.model_status(),
+                        "desmos": self.server.state.desmos_status(),
                     }
                 )
+            elif parsed.path == "/plot":
+                plot_id = (query.get("id") or [""])[0]
+                html_text = self.server.state.plot_html(plot_id)
+                body = html_text.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(body)
             elif parsed.path == "/favicon.ico":
                 self.send_response(HTTPStatus.NO_CONTENT)
                 self.end_headers()
@@ -338,10 +390,12 @@ class DemoHandler(BaseHTTPRequestHandler):
                 self._static(path, _MIME_TYPES.get(path.suffix.lower()))
             else:
                 self._error("not found", HTTPStatus.NOT_FOUND)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, KeyError) as exc:
             self._error(str(exc), HTTPStatus.NOT_FOUND)
         except (ValueError, OSError) as exc:
             self._error(str(exc), HTTPStatus.BAD_REQUEST)
+        except RuntimeError as exc:
+            self._error(str(exc), HTTPStatus.SERVICE_UNAVAILABLE)
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             self._error(f"{type(exc).__name__}: {exc}", HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -383,12 +437,14 @@ def create_demo_server(
     checkpoint: str | Path | None = None,
     device: str = "auto",
     max_side: int = 512,
+    api_key: str | None = None,
 ) -> DemoServer:
     state = DemoState(
         project_root=project_root,
         checkpoint=checkpoint,
         device=device,
         max_side=max_side,
+        api_key=api_key,
     )
     return DemoServer((host, int(port)), state)
 
@@ -401,6 +457,7 @@ def serve_demo(
     checkpoint: str | Path | None = None,
     device: str = "auto",
     max_side: int = 512,
+    api_key: str | None = None,
 ) -> None:
     server = create_demo_server(
         host=host,
@@ -409,6 +466,7 @@ def serve_demo(
         checkpoint=checkpoint,
         device=device,
         max_side=max_side,
+        api_key=api_key,
     )
     actual_host, actual_port = server.server_address[:2]
     status = server.state.model_status()
@@ -417,6 +475,10 @@ def serve_demo(
         print(f"checkpoint: {status['checkpoint']}")
     else:
         print("checkpoint: none found (train a model first)")
+    desmos_note = (
+        "API key loaded; Plot in Desmos enabled" if server.state.api_key else "no DESMOS_API_KEY"
+    )
+    print(f"desmos: {desmos_note}")
     try:
         server.serve_forever()
     finally:

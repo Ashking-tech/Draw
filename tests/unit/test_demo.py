@@ -43,6 +43,7 @@ def test_demo_state_samples_status_and_validation(tmp_path: Path) -> None:
         project_root=REPO,
         checkpoint=tmp_path / "missing.pt",
         device="cpu",
+        api_key="",
     )
     samples = state.samples()
     assert any(sample["id"] == "lineart" for sample in samples)
@@ -51,10 +52,18 @@ def test_demo_state_samples_status_and_validation(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         state.sample_path("missing")
     assert state.model_status()["available"] is False
+    assert state.desmos_status()["available"] is False
     with pytest.raises(ValueError):
         state.process_image(b"")
+    with pytest.raises(RuntimeError, match="DESMOS_API_KEY"):
+        state.plot_html("anything")
 
-    no_sample_state = DemoState(project_root=tmp_path, checkpoint=None, device="cpu")
+    no_sample_state = DemoState(
+        project_root=tmp_path,
+        checkpoint=None,
+        device="cpu",
+        api_key="",
+    )
     assert no_sample_state.samples() == []
     assert no_sample_state.model_status()["available"] is False
 
@@ -69,6 +78,7 @@ def test_demo_http_api_before_after(tmp_path: Path) -> None:
         checkpoint=checkpoint,
         device="cpu",
         max_side=96,
+        api_key="test-key",
     )
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -85,8 +95,11 @@ def test_demo_http_api_before_after(tmp_path: Path) -> None:
         with urllib.request.urlopen(f"{base}/demo.js") as response:
             assert b"api/process" in response.read()
         with urllib.request.urlopen(f"{base}/api/health") as response:
-            health = json.loads(response.read())
+            health_raw = response.read()
+            health = json.loads(health_raw)
             assert health["model"]["available"] is True
+            assert health["desmos"]["available"] is True
+            assert b"test-key" not in health_raw
         with urllib.request.urlopen(f"{base}/api/samples") as response:
             samples = json.loads(response.read())["samples"]
             assert any(sample["id"] == "lineart" for sample in samples)
@@ -103,7 +116,8 @@ def test_demo_http_api_before_after(tmp_path: Path) -> None:
             method="POST",
         )
         with urllib.request.urlopen(request) as response:
-            result = json.loads(response.read())
+            process_raw = response.read()
+            result = json.loads(process_raw)
         assert response.status == 200
         assert result["width"] == 40 and result["height"] == 36
         for key in ("original", "target", "after"):
@@ -111,8 +125,22 @@ def test_demo_http_api_before_after(tmp_path: Path) -> None:
         assert result["strokes"]["version"] == 1
         assert result["stats"]["stroke_count"] == len(result["strokes"]["strokes"])
         assert result["stats"]["patch_count"] == 1
+        assert result["stats"]["max_strokes"] == 200
         assert "f1_at_2px" in result["stats"]
         assert result["model"]["device"] == "cpu"
+        assert result["desmos"]["available"] is True
+        assert result["plot_url"].startswith("/plot?id=")
+        assert b"test-key" not in process_raw
+
+        with urllib.request.urlopen(f"{base}{result['plot_url']}") as response:
+            viewer_html = response.read()
+            assert response.status == 200
+            assert response.headers["Content-Type"].startswith("text/html")
+            assert b"calculator.js?apiKey=test-key" in viewer_html
+            assert b"const EXPRESSIONS" in viewer_html
+        with pytest.raises(urllib.error.HTTPError) as missing_plot:
+            urllib.request.urlopen(f"{base}/plot?id=missing")
+        assert missing_plot.value.code == 404
     finally:
         server.shutdown()
         server.server_close()

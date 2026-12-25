@@ -626,6 +626,9 @@ def demo_cmd(
     max_side: int = typer.Option(
         512, "--max-side", min=64, max=2048, help="Max processed image side."
     ),
+    api_key: str | None = typer.Option(
+        None, "--api-key", help="Desmos API key for Plot in Desmos (or DESMOS_API_KEY)."
+    ),
 ) -> None:
     """Serve the minimal before/after upload demo."""
     from dcomp.studio.demo import serve_demo
@@ -637,6 +640,7 @@ def demo_cmd(
             checkpoint=checkpoint,
             device=device,
             max_side=max_side,
+            api_key=api_key,
         )
     except (OSError, RuntimeError, ValueError) as exc:
         typer.echo(f"ERROR: {exc}", err=True)

@@ -25,7 +25,7 @@
       <div class="intro-copy">
         <span class="eyebrow">Local demo · synthetic model</span>
         <h1>Drop an image.<br><em>See what the model draws.</em></h1>
-        <p class="lede">It extracts dark lines, tiles the picture into 64×64 patches, and lets the tiny stroke model redraw them as cubic curves. Expect rough results — that is the point of the experiment.</p>
+        <p class="lede">It extracts dark lines, tiles the picture into 64×64 patches, and lets the tiny stroke model redraw them as cubic curves — then plots the same curves on a Desmos graph. Expect rough results; that is the point of the experiment.</p>
         <div class="flow" aria-label="Processing steps">
           <span><b>01</b> upload</span>
           <i>→</i>
@@ -87,6 +87,23 @@
         <button id="download-json" type="button" class="button">Download strokes JSON</button>
         <button id="reset-btn" type="button" class="button button-ghost">Try another image</button>
       </div>
+
+      <section class="desmos-card" aria-labelledby="desmos-title">
+        <div class="desmos-head">
+          <div>
+            <span class="eyebrow">Live graph</span>
+            <h3 id="desmos-title">Plot these curves on Desmos</h3>
+            <p id="desmos-note" class="desmos-note">Uses the same cubic strokes shown in the comparison above.</p>
+          </div>
+          <div class="desmos-controls">
+            <button id="plot-btn" type="button" class="button button-accent">Plot in Desmos</button>
+            <a id="plot-open" class="button button-ghost" href="#" target="_blank" rel="noopener noreferrer" hidden>Open full graph ↗</a>
+          </div>
+        </div>
+        <div id="desmos-panel" class="desmos-panel" hidden>
+          <iframe id="desmos-frame" title="Desmos graph of predicted stroke curves" loading="lazy"></iframe>
+        </div>
+      </section>
     </section>
   </main>
 

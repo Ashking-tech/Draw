@@ -473,8 +473,68 @@ h1 em {
 .button:active { transform: translateY(0); }
 .button-dark { background: var(--ink); border-color: var(--ink); color: #fff9ed; }
 .button-dark:hover { background: #332f29; }
+.button-accent { background: var(--accent); border-color: var(--accent); color: #fff9ed; }
+.button-accent:hover { background: #a93c22; border-color: #a93c22; }
+.button:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
 .button-ghost { border-color: transparent; background: transparent; color: var(--ink-soft); }
 .button-ghost:hover { color: var(--ink); background: rgba(255, 253, 248, 0.55); }
+
+.desmos-card {
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 253, 248, 0.72);
+  box-shadow: var(--shadow);
+}
+
+.desmos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.desmos-head h3 {
+  margin: 5px 0 3px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  font-size: clamp(22px, 2.6vw, 30px);
+  letter-spacing: -0.025em;
+}
+
+.desmos-note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.desmos-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.desmos-panel {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.desmos-panel[hidden] { display: none; }
+
+.desmos-panel iframe {
+  display: block;
+  width: 100%;
+  height: min(72vh, 700px);
+  min-height: 420px;
+  border: 0;
+  background: #fff;
+}
 
 .footer {
   width: min(1160px, calc(100% - 40px));
@@ -532,6 +592,8 @@ h1 em {
   .sample-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .viewer-head { align-items: flex-start; flex-direction: column; }
+  .desmos-head { align-items: flex-start; flex-direction: column; }
+  .desmos-controls { justify-content: flex-start; }
 }
 
 @media (max-width: 560px) {
