@@ -6,6 +6,8 @@ import numpy as np
 
 from dcomp.trace.base import Region, TracedRing
 from dcomp.trace.contours import trace_mask_contours
+from dcomp.trace.lineart import extract_line_mask as extract_line_mask
+from dcomp.trace.lineart import trace_line_regions as trace_line_regions
 from dcomp.trace.potrace import potrace_available, trace_mask_potrace
 from dcomp.trace.topology import assign_topology
 

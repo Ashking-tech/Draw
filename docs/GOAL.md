@@ -49,7 +49,11 @@ These remain as legacy fill-baseline code and as reusable infrastructure.
 
 ## Revised milestones
 
-### M4.0 — Line-art foundation (deterministic baseline)
+### M4.0 — Line-art foundation (deterministic baseline) — IMPLEMENTED
+
+Implemented: `output_mode=line|fill` (line default), Canny/Otsu line mask,
+stroke-only emitter (`tier=line`), open-stroke IR support, line self-render,
+line metrics (`--mode line`), and `dcomp run --output-mode line`.
 
 Goal: make a usable monochrome line-art compiler before any neural training.
 

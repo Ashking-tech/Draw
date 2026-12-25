@@ -86,12 +86,12 @@ def _draw_fill(mask: np.ndarray, poly: np.ndarray) -> None:
     cv2.fillPoly(mask, [poly], 255, shift=_SHIFT, lineType=cv2.LINE_AA)
 
 
-def _draw_polyline(mask: np.ndarray, poly: np.ndarray) -> None:
+def _draw_polyline(mask: np.ndarray, poly: np.ndarray, *, closed: bool = True) -> None:
     thickness = max(1, int(round(1.5)))
     cv2.polylines(
         mask,
         [poly],
-        True,
+        closed,
         255,
         thickness=thickness,
         shift=_SHIFT,
@@ -139,6 +139,43 @@ def _render_curve_tier(canvas: np.ndarray, doc: Document, tier: str) -> None:
             _composite(canvas, line_mask, color, layer.opacity)
 
 
+def _render_line_tier(canvas: np.ndarray, doc: Document) -> None:
+    """Stroke-only renderer for line-art documents (open or closed rings)."""
+    height, width = canvas.shape[:2]
+    raw_width = doc.metadata.config.get("stroke_width", 1.5)
+    try:
+        stroke_width = float(raw_width)
+    except (TypeError, ValueError):
+        stroke_width = 1.5
+    if not stroke_width > 0:
+        stroke_width = 1.5
+    thickness = max(1, int(round(stroke_width)))
+
+    for layer in doc.layers:
+        if layer.opacity <= 0:
+            continue
+        color = _layer_color(layer)
+        line_mask = np.zeros((height, width), dtype=np.uint8)
+        drew = False
+        for ring in layer.rings:
+            outline = _curve_points_graph(ring)
+            if len(outline) < 2:
+                continue
+            poly = _graph_points_px(outline, doc)
+            cv2.polylines(
+                line_mask,
+                [poly],
+                bool(ring.closed),
+                255,
+                thickness=thickness,
+                shift=_SHIFT,
+                lineType=cv2.LINE_AA,
+            )
+            drew = True
+        if drew:
+            _composite(canvas, line_mask, color, layer.opacity)
+
+
 def render_self_array(doc: Document) -> np.ndarray:
     """Rasterize the IR to an HxWx3 uint8 array matching the source size."""
     width = doc.metadata.source.width_px
@@ -147,7 +184,9 @@ def render_self_array(doc: Document) -> np.ndarray:
     tier = str(doc.metadata.config.get("tier", "polygon"))
     if tier == "polyline":
         tier = "pl"
-    if tier == "polygon":
+    if tier == "line" or doc.metadata.config.get("output_mode") == "line":
+        _render_line_tier(canvas, doc)
+    elif tier == "polygon":
         _render_tier_p(canvas, doc)
     elif tier in ("pl", "curve"):
         _render_curve_tier(canvas, doc, tier)

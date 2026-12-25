@@ -44,7 +44,7 @@ def asm(regions: list[Region], **kwargs):
         "source_sha256": "0" * 64,
         "width_px": 100,
         "height_px": 100,
-        "config": RunConfig(colors=4, epsilon=1.0),
+        "config": RunConfig(colors=4, epsilon=1.0, output_mode="fill"),
         "created_utc": "2026-12-23T00:00:00Z",
     }
     params.update(kwargs)

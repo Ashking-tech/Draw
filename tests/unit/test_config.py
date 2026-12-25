@@ -11,6 +11,9 @@ def test_defaults_and_metadata_subset() -> None:
     cfg = RunConfig()
     meta = cfg.to_metadata_config()
     assert set(meta) == {
+        "output_mode",
+        "line_threshold",
+        "stroke_width",
         "colors",
         "epsilon",
         "tier",
@@ -23,6 +26,9 @@ def test_defaults_and_metadata_subset() -> None:
         "max_vertices",
         "seed",
     }
+    assert cfg.output_mode == "line"
+    assert cfg.line_threshold == 0
+    assert cfg.stroke_width == 1.5
     assert meta["tier"] == "polygon"
     assert cfg.fill_opacity == 1.0
     assert cfg.bleed_px == 0.0
@@ -62,6 +68,9 @@ def test_precedence_cli_over_yaml_over_defaults(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
+        ({"output_mode": "sketch"}, "output_mode"),
+        ({"line_threshold": 256}, "line_threshold"),
+        ({"stroke_width": 0.0}, "stroke_width"),
         ({"colors": 1}, "colors"),
         ({"epsilon": 0}, "epsilon"),
         ({"tier": "text"}, "tier"),

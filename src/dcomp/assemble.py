@@ -96,7 +96,7 @@ def _outer_polygons(layer: Layer) -> list[list[tuple[float, float]]]:
     return [
         [(vertex[0], vertex[1]) for vertex in ring.vertices]
         for ring in layer.rings
-        if ring.role == "outer"
+        if ring.role == "outer" and ring.closed and len(ring.vertices) >= 3
     ]
 
 
@@ -189,7 +189,7 @@ def assemble_document(
                 bbox=_convert_bbox(region.bbox_px, cs),
                 saliency=1.0,
                 opacity=1.0,
-                fill_opacity=config.fill_opacity,
+                fill_opacity=0.0 if config.output_mode == "line" else config.fill_opacity,
                 rings=rings,
             )
         )

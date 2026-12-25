@@ -92,6 +92,9 @@ class SweepSpec:
             trace_backend=self.trace_backend,  # type: ignore[arg-type]
             max_expressions=self.max_expressions,
             max_vertices=self.max_vertices,
+            # M4.0: sweep harness currently sweeps the legacy fill baseline;
+            # line mode is available through `dcomp run --output-mode line`.
+            output_mode="fill",
         )
 
 

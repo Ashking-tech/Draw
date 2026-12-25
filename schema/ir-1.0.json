@@ -278,7 +278,7 @@
             "minItems": 2,
             "type": "array"
           },
-          "minItems": 3,
+          "minItems": 2,
           "title": "Vertices",
           "type": "array"
         },
@@ -286,7 +286,7 @@
           "items": {
             "$ref": "#/$defs/Segment"
           },
-          "minItems": 2,
+          "minItems": 1,
           "title": "Segments",
           "type": "array"
         },

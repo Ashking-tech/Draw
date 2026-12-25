@@ -22,7 +22,7 @@ from dcomp.ir import Document, save_document
 from dcomp.preprocess.resize import preprocess_image
 from dcomp.quantize.kmeans import QuantizeResult, quantize
 from dcomp.render.selfrender import save_self_render
-from dcomp.trace import trace_regions
+from dcomp.trace import trace_line_regions, trace_regions
 from dcomp.trace.base import save_regions
 
 
@@ -87,6 +87,115 @@ def overlay_data_uri(path: str | Path) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
+def _run_line_pipeline(
+    source: Path,
+    out: Path,
+    cfg: RunConfig,
+    *,
+    raw_sha: str,
+    api_key: str | None,
+    overlay_image: str | Path | None,
+    source_path_label: str | None,
+    timings: dict[str, float],
+    warnings: list[str],
+) -> RunResult:
+    """M4.0 classic line-art branch: preprocess -> line mask -> trace -> fit -> emit."""
+    start = time.perf_counter()
+    with Image.open(source) as opened:
+        pre_image = preprocess_image(opened, max_side=cfg.max_side)
+    pre_image.save(out / "00-pre.png", format="PNG")
+    timings["preprocess"] = _ms(start)
+    width_px, height_px = pre_image.size
+    rgb = np.asarray(pre_image, dtype=np.uint8)
+
+    start = time.perf_counter()
+    traced, line_mask, line_warnings = trace_line_regions(
+        rgb,
+        threshold=cfg.line_threshold,
+        backend=cfg.trace_backend,
+    )
+    warnings.extend(line_warnings)
+    Image.fromarray((line_mask.astype(np.uint8) * 255), mode="L").save(
+        out / "01-line-mask.png", format="PNG"
+    )
+    save_regions(traced, out / "02-regions.json")
+    timings["trace"] = _ms(start)
+
+    start = time.perf_counter()
+    fitted, fit_warnings = fit_regions(
+        traced,
+        tier="curve",
+        epsilon=cfg.epsilon,
+        vertices_per_region=cfg.vertices_per_region,
+        bleed_px=0.0,
+    )
+    warnings.extend(fit_warnings)
+    if not fitted:
+        warnings.append("line fit: all rings dropped; using traced rings")
+        fitted = traced
+    save_regions(fitted, out / "03-regions.json")
+    timings["fit"] = _ms(start)
+
+    start = time.perf_counter()
+    doc = assemble_document(
+        fitted,
+        source_path=source_path_label or str(source),
+        source_sha256=raw_sha,
+        width_px=width_px,
+        height_px=height_px,
+        config=cfg,
+        timings_ms=timings,
+        warnings=warnings,
+    )
+    doc.metadata.config["tier"] = "line"
+    timings["assemble"] = _ms(start)
+
+    start = time.perf_counter()
+    emit_result = emit_document(
+        doc,
+        tier="line",
+        precision=cfg.precision,
+        top_layers=cfg.pl_top_layers,
+    )
+    timings["emit"] = _ms(start)
+    if (
+        emit_result.budget.expressions > cfg.max_expressions
+        or emit_result.budget.vertices > cfg.max_vertices
+    ):
+        raise ValueError(
+            "budget exceeds hard caps: "
+            f"expressions={emit_result.budget.expressions} (cap {cfg.max_expressions}), "
+            f"vertices={emit_result.budget.vertices} (cap {cfg.max_vertices})"
+        )
+    doc.budget = emit_result.budget
+
+    start = time.perf_counter()
+    save_self_render(doc, out / "render-self.png")
+    timings["render"] = _ms(start)
+    doc.metadata.stage_timings_ms = dict(timings)
+
+    save_document(doc, out / "04-graph.json")
+    (out / "graph.txt").write_text(emit_result.text, encoding="utf-8")
+
+    resolved_key = api_key if api_key is not None else os.environ.get("DESMOS_API_KEY")
+    overlay_uri = overlay_data_uri(overlay_image) if overlay_image is not None else None
+    viewer_html = render_viewer_html(
+        doc,
+        emit_result.expressions,
+        api_key=resolved_key,
+        overlay_data_uri=overlay_uri,
+    )
+    (out / "viewer.html").write_text(viewer_html, encoding="utf-8")
+
+    return RunResult(
+        out_dir=out,
+        document=doc,
+        emit_result=emit_result,
+        timings_ms=timings,
+        warnings=warnings,
+    )
+
+
 def run_pipeline(
     image_path: str | Path,
     out_dir: str | Path = "out",
@@ -96,7 +205,7 @@ def run_pipeline(
     overlay_image: str | Path | None = None,
     source_path_label: str | None = None,
 ) -> RunResult:
-    """Run preprocess -> quantize -> trace -> fit -> assemble -> emit."""
+    """Run preprocess -> (line art | fill) pipeline -> emit."""
     cfg = config or RunConfig()
     source = Path(image_path)
     out = Path(out_dir)
@@ -106,6 +215,19 @@ def run_pipeline(
     source_sha = hashlib.sha256(raw).hexdigest()
     timings: dict[str, float] = {}
     warnings: list[str] = []
+
+    if cfg.output_mode == "line":
+        return _run_line_pipeline(
+            source,
+            out,
+            cfg,
+            raw_sha=source_sha,
+            api_key=api_key,
+            overlay_image=overlay_image,
+            source_path_label=source_path_label,
+            timings=timings,
+            warnings=warnings,
+        )
 
     start = time.perf_counter()
     with Image.open(source) as opened:

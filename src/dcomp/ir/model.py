@@ -132,8 +132,10 @@ class Ring(_Model):
     parent: str | None = None
     closed: bool = True
     area: float = Field(ge=0)
-    vertices: Annotated[list[Coord], Field(min_length=3)]
-    segments: Annotated[list[Segment], Field(min_length=2)]
+    # Closed rings are polygons (>=3 vertices/segments); open rings are
+    # strokes/chains (>=2 vertices, >=1 segment).  See docs/GOAL.md M4.0.
+    vertices: Annotated[list[Coord], Field(min_length=2)]
+    segments: Annotated[list[Segment], Field(min_length=1)]
     sampled: list[Coord] | None = None
 
     @field_validator("area")
@@ -169,6 +171,10 @@ class Ring(_Model):
                 raise ValueError("a ring cannot be its own parent")
 
         n = len(self.vertices)
+        if self.closed and n < 3:
+            raise ValueError(f"ring {self.id}: closed rings need at least 3 vertices")
+        if self.closed and len(self.segments) < 3:
+            raise ValueError(f"ring {self.id}: closed rings need at least 3 segments")
         expected = n if self.closed else n - 1
         if len(self.segments) != expected:
             raise ValueError(

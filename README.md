@@ -24,8 +24,10 @@ See [docs/GOAL.md](docs/GOAL.md) for the full goal, revised milestones
   fitting/merge, self-render + Desmos proxy validation (E2 `r = 0.99247`),
   sweeps, metrics, reports, studio UI.
 - **Pivot:** line-art neural stroke predictor is the new primary target.
-- **Next:** M4.0 line-art foundation, then M4.1 differentiable renderer +
-  synthetic dataset, then neural training.
+- **M4.0 done:** classic monochrome line mode (`output_mode=line` default),
+  stroke-only emitter, open-stroke IR, line self-render, line metrics.
+- **Next:** M4.1 differentiable renderer + synthetic dataset, then neural
+  training.
 
 ## Quickstart
 

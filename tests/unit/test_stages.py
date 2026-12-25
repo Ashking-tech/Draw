@@ -120,7 +120,7 @@ def test_trace_mask_potrace_when_available() -> None:
 def test_end_to_end_pipeline_artifacts(tmp_path: Path) -> None:
     image = tiny_image(tmp_path / "tiny.png")
     out = tmp_path / "out"
-    cfg = RunConfig(colors=4, epsilon=0.5, vertices_per_region=12, precision=2)
+    cfg = RunConfig(colors=4, epsilon=0.5, vertices_per_region=12, precision=2, output_mode="fill")
     result = run_pipeline(image, out, cfg)
 
     expected = [
@@ -186,6 +186,8 @@ def test_cli_run_and_view(tmp_path: Path) -> None:
             "12",
             "--precision",
             "2",
+            "--output-mode",
+            "fill",
         ],
     )
     assert result.exit_code == 0, result.output
@@ -219,6 +221,7 @@ def test_curve_tier_pipeline_and_bleed(tmp_path: Path) -> None:
         vertices_per_region=12,
         precision=2,
         bleed_px=0.25,
+        output_mode="fill",
     )
     result = run_pipeline(image, out, cfg)
     doc = load_document(out / "04-graph.json")
@@ -240,6 +243,7 @@ def test_hard_cap_falls_back_to_polygon_then_raises(tmp_path: Path) -> None:
         precision=2,
         max_expressions=4,
         max_vertices=1000,
+        output_mode="fill",
     )
     result = run_pipeline(image, out, cfg)
     doc = load_document(out / "04-graph.json")
@@ -259,6 +263,7 @@ def test_hard_cap_falls_back_to_polygon_then_raises(tmp_path: Path) -> None:
                 vertices_per_region=12,
                 max_expressions=1,
                 max_vertices=1000,
+                output_mode="fill",
             ),
         )
 

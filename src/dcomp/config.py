@@ -13,9 +13,11 @@ from typing import Any, Literal
 import yaml
 
 Tier = Literal["polygon", "pl", "curve"]
+OutputMode = Literal["fill", "line"]
 TraceBackend = Literal["potrace", "contour"]
 
 _TIERS: tuple[str, ...] = ("polygon", "pl", "curve")
+_OUTPUT_MODES: tuple[str, ...] = ("fill", "line")
 _TIER_ALIASES: dict[str, str] = {"polyline": "pl"}
 _TRACE_BACKENDS: tuple[str, ...] = ("potrace", "contour")
 
@@ -24,6 +26,12 @@ _TRACE_BACKENDS: tuple[str, ...] = ("potrace", "contour")
 class RunConfig:
     """Single configuration object for one pipeline run."""
 
+    # M4.0 pivot: line art is the primary product; fill mode stays as the
+    # legacy baseline / teacher and remains selectable with output_mode="fill".
+    output_mode: OutputMode = "line"
+    # Line-art extraction / rendering controls (M4.0).
+    line_threshold: int = 0  # 0 = automatic Canny edge extraction; 1..255 = dark cutoff
+    stroke_width: float = 1.5
     # E3: SSIM/MS-SSIM plateau around k=12 (median SSIM 0.587, MS-SSIM 0.687).
     colors: int = 12
     # E4: median SSIM peaks at epsilon=1.0 while segment count falls monotonically.
@@ -49,6 +57,14 @@ class RunConfig:
     max_side: int = 640  # Pre-registered corpus preprocessing bound.
 
     def __post_init__(self) -> None:
+        if self.output_mode not in _OUTPUT_MODES:
+            raise ValueError(
+                f"output_mode must be one of {_OUTPUT_MODES}, got {self.output_mode!r}"
+            )
+        if not 0 <= self.line_threshold <= 255:
+            raise ValueError("line_threshold must be in [0, 255]")
+        if not 0 < self.stroke_width <= 20:
+            raise ValueError("stroke_width must be in (0, 20]")
         if self.colors < 2:
             raise ValueError("colors must be >= 2")
         if self.epsilon <= 0:
@@ -89,6 +105,9 @@ class RunConfig:
         return {
             key: data[key]
             for key in (
+                "output_mode",
+                "line_threshold",
+                "stroke_width",
                 "colors",
                 "epsilon",
                 "tier",

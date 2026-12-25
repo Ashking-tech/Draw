@@ -5,6 +5,7 @@ from __future__ import annotations
 from dcomp.emit.base import EmitResult, Emitter, Expression
 from dcomp.emit.selection import select_tier, selected_curve_layer_ids
 from dcomp.emit.tier_curves import TierCEmitter, TierCurveEmitter, TierPlEmitter
+from dcomp.emit.tier_line import TierLineEmitter
 from dcomp.emit.tier_p import TierPEmitter
 from dcomp.emit.viewer import render_viewer_html
 from dcomp.ir.model import Document
@@ -24,8 +25,10 @@ def get_emitter(
         return TierPlEmitter(precision=precision, top_layers=top_layers)
     if tier == "curve":
         return TierCEmitter(precision=precision, top_layers=top_layers)
+    if tier == "line":
+        return TierLineEmitter(precision=precision)
     raise NotImplementedError(
-        f"tier {tier!r} is not implemented; available tiers: polygon, pl, curve"
+        f"tier {tier!r} is not implemented; available tiers: polygon, pl, curve, line"
     )
 
 
@@ -45,6 +48,7 @@ __all__ = [
     "Expression",
     "TierCEmitter",
     "TierCurveEmitter",
+    "TierLineEmitter",
     "TierPEmitter",
     "TierPlEmitter",
     "emit_document",

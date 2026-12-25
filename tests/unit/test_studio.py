@@ -32,7 +32,13 @@ def _make_run(tmp_path: Path, name: str = "demo") -> tuple[StudioState, Path]:
     run_pipeline(
         image,
         out_root / name,
-        RunConfig(colors=3, max_side=48, epsilon=1.0, vertices_per_region=24),
+        RunConfig(
+            colors=3,
+            max_side=48,
+            epsilon=1.0,
+            vertices_per_region=24,
+            output_mode="fill",
+        ),
     )
     return StudioState(out_root, project_root=tmp_path), out_root / name
 

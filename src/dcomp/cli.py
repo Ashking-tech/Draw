@@ -15,6 +15,7 @@ from dcomp.config import resolve_config
 from dcomp.emit import emit_document, render_viewer_html
 from dcomp.env import load_dotenv
 from dcomp.evaluate.experiments import e2_from_files, run_e1
+from dcomp.evaluate.line_metrics import compute_line_metrics
 from dcomp.evaluate.metrics import compute_metrics
 from dcomp.evaluate.report import generate_report
 from dcomp.evaluate.sweep import (
@@ -97,7 +98,18 @@ def run_cmd(
     epsilon: float | None = typer.Option(
         None, "--epsilon", min=0.01, help="Fit tolerance in pixels."
     ),
-    tier: str | None = typer.Option(None, "--tier", help="Emitter tier: polygon | pl | curve."),
+    output_mode: str | None = typer.Option(
+        None, "--output-mode", help="Pipeline mode: line | fill (default from config)."
+    ),
+    line_threshold: int | None = typer.Option(
+        None, "--line-threshold", min=0, max=255, help="Line mode dark cutoff (0 = auto)."
+    ),
+    stroke_width: float | None = typer.Option(
+        None, "--stroke-width", min=0.1, max=20.0, help="Line-art self-render stroke width."
+    ),
+    tier: str | None = typer.Option(
+        None, "--tier", help="Fill emitter tier: polygon | pl | curve."
+    ),
     vertices: int | None = typer.Option(None, "--vertices", min=3, help="Max vertices per region."),
     precision: int | None = typer.Option(
         None, "--precision", min=0, help="Decimals in emitted LaTeX."
@@ -132,6 +144,9 @@ def run_cmd(
 ) -> None:
     """Run the full M1 pipeline on an image and write artifacts to --out."""
     overrides = {
+        "output_mode": output_mode,
+        "line_threshold": line_threshold,
+        "stroke_width": stroke_width,
         "colors": colors,
         "epsilon": epsilon,
         "tier": tier,
@@ -161,6 +176,8 @@ def run_cmd(
     total_ms = sum(result.timings_ms.values())
     typer.echo(f"wrote {result.out_dir}/ (00-pre.png .. viewer.html)")
     typer.echo(
+        f"mode={doc.metadata.config.get('output_mode', 'fill')} "
+        f"tier={doc.metadata.config.get('tier', 'polygon')} "
         f"layers={len(doc.layers)} expressions={doc.budget.expressions} "
         f"vertices={doc.budget.vertices} size={doc.metadata.source.width_px}x"
         f"{doc.metadata.source.height_px} total_ms={total_ms:.1f}"
@@ -278,10 +295,16 @@ def eval_cmd(
         Path | None,
         typer.Option("--out", "-o", help="Optional metrics JSON path."),
     ] = None,
+    mode: str = typer.Option("fill", "--mode", help="Metric set: fill | line."),
 ) -> None:
     """Compute fidelity metrics between a render and the reference image."""
     try:
-        metrics = compute_metrics(reference, render).to_dict()
+        if mode == "line":
+            metrics = compute_line_metrics(reference, render).to_dict()
+        elif mode == "fill":
+            metrics = compute_metrics(reference, render).to_dict()
+        else:
+            raise ValueError(f"unknown metric mode: {mode!r} (use fill or line)")
     except (ValueError, OSError) as exc:
         typer.echo(f"ERROR: {exc}", err=True)
         raise typer.Exit(code=2) from exc
