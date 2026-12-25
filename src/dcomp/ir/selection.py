@@ -7,7 +7,7 @@ from dcomp.ir.model import Document, Layer
 # E7-lite measured PL vs C on the 8-image non-outlier corpus subset: PL
 # matched or beat C on SSIM for every image while emitting fewer expressions.
 # Automatic C selection is therefore disabled (crossover <= 0); C remains an
-# explicit tier option.  See docs/15-m3-tuning-results.md.
+# explicit tier option.  This is legacy fill-mode tuning; see docs/GOAL.md.
 CURVE_EXPRESSION_CROSSOVER = 0
 
 
@@ -58,7 +58,7 @@ def select_tier(
     expression_cap: int = 5000,
     crossover: int = CURVE_EXPRESSION_CROSSOVER,
 ) -> str:
-    """Heuristic from docs/05 + E7.
+    """Legacy fill-mode heuristic from E7.
 
     - ``budget_hint == "minimal"`` always uses tier P.
     - By default (``crossover=0``) any non-minimal request uses tier PL:

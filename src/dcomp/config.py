@@ -1,7 +1,7 @@
 """Pipeline configuration.
 
-Every default cites the experiment that set it; see
-``docs/15-m3-tuning-results.md`` for the full M3 decision tables.
+Current defaults are the completed legacy fill baseline; see ``docs/GOAL.md``
+for the line-art / neural stroke predictor plan.
 """
 
 from __future__ import annotations
