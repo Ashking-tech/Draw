@@ -99,6 +99,16 @@ visual error with fewer strokes.
      / higher resolution is needed. Keep the same seeded configs and checkpoint
      format so either machine can resume.
 
+10. **Seam merging, fragment joining, and stroke cap**
+    - Overlapping-patch duplicates are removed by bidirectional mean distance
+      (`2.5 px` default); strokes shorter than `1.5 px` are dropped.
+    - Greedy fragment joining connects endpoint pairs with gap ≤ `14 px` and
+      tangent mismatch ≤ `25°`, refits the combined polyline to one cubic
+      Bézier (max residual ≤ `3 px`), rejects wild control-point spans, then
+      clamps controls to image bounds.
+    - Final cap (demo: `200` curves) ranks by sampled length × existence so
+      tiny noise marks are dropped before longer useful strokes.
+
 ## Implementation status
 
 - [x] Decisions recorded (`goal.md`)
@@ -123,14 +133,17 @@ visual error with fewer strokes.
       0.0439, existence acc 0.742, matched 3.98 strokes/patch (rough synthetic
       predictions; still fragmented on real images).
 - [x] Phase 3 end-to-end on real images: XDoG line map (`trace/xdog.py`),
-      tiled 64×64 stride-56 patch inference + seam dedupe
-      (`ml/inference.py`, `ml/merge.py`), minimal local before/after upload
-      demo (`dcomp demo`, `web/demo/`), and `Plot in Desmos` via existing
-      stroke emitter/viewer. Smoke test on `assets/samples/lineart.png`:
-      42 patches, 146 kept curves plotted on Desmos, F1@2px 0.61, Chamfer
-      2.40 px vs extracted lines (~0.1 s inference on CPU after warm-up).
-      Stronger endpoint/tangent seam joining and real-image quality remain
-      future improvements.
+      tiled 64×64 stride-56 patch inference, seam dedupe + endpoint/tangent
+      fragment joining (`ml/inference.py`, `ml/merge.py`), minimal local
+      before/after upload demo (`dcomp demo`, `web/demo/`), and `Plot in
+      Desmos` via existing stroke emitter/viewer. Smoke on
+      `assets/samples/lineart.png`: 42 patches, 157 → 81 kept curves plotted
+      on Desmos, F1@2px 0.636, Chamfer 2.34 px vs extracted lines
+      (~70 ms inference + ~50 ms merge on CPU after warm-up). On smoke samples
+      `logo` / `graphic` / `portrait`, joining improved F1@2px from
+      0.36→0.52 / 0.55→0.74 / 0.25→0.46; these are smoke tests only, not the
+      frozen eval set. Real-image quality (especially anime line art) still
+      needs allowed-art fine-tuning in Phase 4.
 - [ ] Phase 4: freeze 100-image test set, centerline classical baseline,
       allowed-art fine-tune, error-vs-stroke plot
 - [ ] Phase 5: clean demo, README/report with failure cases

@@ -246,7 +246,7 @@ function renderResult() {
     maxCount > 0 && keptCount >= maxCount && rawCount > keptCount
       ? `${rawCount} raw · capped at ${maxCount} for Desmos`
       : rawCount > keptCount
-        ? `${rawCount} raw · ${rawCount - keptCount} duplicates merged`
+        ? `${rawCount} raw · ${rawCount - keptCount} joined/removed`
         : `${stats.candidate_strokes ?? '—'} raw candidates`;
   const tiles = [
     ['Curves', String(stats.stroke_count ?? '—'), curveNote],

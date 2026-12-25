@@ -78,6 +78,9 @@ def vectorize_line_map(
     threshold: float = 0.5,
     max_strokes: int | None = None,
     dedupe_tolerance_px: float = 2.5,
+    join_gap_px: float = 14.0,
+    join_max_angle_deg: float = 25.0,
+    join_max_fit_error_px: float = 3.0,
     batch_size: int = 64,
     patch_size: int = PATCH_SIZE,
     device: str | torch.device = "auto",
@@ -137,8 +140,17 @@ def vectorize_line_map(
         dedupe_tolerance_px=dedupe_tolerance_px,
         max_strokes=max_strokes,
         samples=samples_per_segment,
+        join_gap_px=join_gap_px,
+        join_max_angle_deg=join_max_angle_deg,
+        join_max_fit_error_px=join_max_fit_error_px,
     )
-    stroke_lists = [[[float(p[0]), float(p[1])] for p in stroke.points] for stroke in merged]
+    stroke_lists: list[list[list[float]]] = []
+    for stroke in merged:
+        pts = np.asarray(stroke.points, dtype=np.float64).copy()
+        # Refitting across a seam can overshoot near borders; keep controls valid.
+        pts[:, 0] = np.clip(pts[:, 0], 0.0, width - 1.0)
+        pts[:, 1] = np.clip(pts[:, 1], 0.0, height - 1.0)
+        stroke_lists.append([[float(p[0]), float(p[1])] for p in pts])
     document = StrokeDocument.from_strokes(stroke_lists, image_width=width, image_height=height)
     return VectorizationResult(
         document=document,

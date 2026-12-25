@@ -5,7 +5,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dcomp.ml.merge import PatchStroke, merge_patch_strokes, sample_cubic_pixels
+from dcomp.ml.merge import (
+    PatchStroke,
+    fit_cubic_to_polyline,
+    merge_patch_strokes,
+    sample_cubic_pixels,
+)
 
 
 def _line_points(x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
@@ -48,6 +53,71 @@ def test_merge_patch_strokes_dedupes_and_caps() -> None:
         merge_patch_strokes(candidates, dedupe_tolerance_px=-1.0)
     with pytest.raises(ValueError, match="max_strokes"):
         merge_patch_strokes(candidates, max_strokes=-1)
+
+
+def test_fit_cubic_to_polyline_recovers_straight_line() -> None:
+    points = np.array([[5.0, 30.0], [20.0, 40.0], [35.0, 50.0], [55.0, 63.0]])
+    polyline = sample_cubic_pixels(points, samples=30)
+    controls, max_error = fit_cubic_to_polyline(polyline)
+    assert max_error < 0.01
+    assert np.allclose(controls[0], points[0])
+    assert np.allclose(controls[-1], points[-1])
+    assert controls.shape == (4, 2)
+    curved = np.array([[0.0, 0.0], [10.0, -8.0], [20.0, 8.0], [30.0, 0.0]])
+    _, curved_error = fit_cubic_to_polyline(sample_cubic_pixels(curved, samples=24))
+    assert 0.0 < curved_error < 4.0
+
+
+def test_merge_patch_strokes_joins_aligned_fragments() -> None:
+    left = _line_points(10.0, 20.0, 24.0, 20.0)
+    right = _line_points(28.0, 20.0, 42.0, 20.0)
+    reversed_right = right[::-1]
+    candidates = [
+        PatchStroke(points=left, existence=0.8, origin=(0, 0)),
+        PatchStroke(points=reversed_right, existence=0.9, origin=(8, 0)),
+    ]
+    kept = merge_patch_strokes(candidates, max_strokes=10)
+    assert len(kept) == 1
+    joined = kept[0]
+    endpoints = sorted([joined.points[0], joined.points[-1]], key=lambda p: p[0])
+    assert np.allclose(endpoints[0], [10.0, 20.0], atol=1e-6)
+    assert np.allclose(endpoints[1], [42.0, 20.0], atol=1e-6)
+    assert np.allclose(joined.points[:, 1], 20.0, atol=1e-5)
+    assert joined.existence == pytest.approx(0.85, abs=1e-6)
+    assert joined.origin == (8, 0)
+
+    misaligned = [
+        PatchStroke(points=left, existence=0.9, origin=(0, 0)),
+        PatchStroke(points=_line_points(24.0, 20.0, 24.0, 34.0), existence=0.9, origin=(0, 0)),
+    ]
+    assert len(merge_patch_strokes(misaligned)) == 2
+    far_apart = [
+        PatchStroke(points=left, existence=0.9, origin=(0, 0)),
+        PatchStroke(points=_line_points(45.0, 20.0, 59.0, 20.0), existence=0.9, origin=(0, 0)),
+    ]
+    assert len(merge_patch_strokes(far_apart, join_gap_px=14.0)) == 2
+    assert len(merge_patch_strokes(far_apart, join_gap_px=24.0)) == 1
+    assert len(merge_patch_strokes(candidates, join_gap_px=0)) == 2
+    with pytest.raises(ValueError, match="join_gap_px"):
+        merge_patch_strokes(candidates, join_gap_px=-1.0)
+    with pytest.raises(ValueError, match="join_max_angle_deg"):
+        merge_patch_strokes(candidates, join_max_angle_deg=0.0)
+    with pytest.raises(ValueError, match="join_max_fit_error_px"):
+        merge_patch_strokes(candidates, join_max_fit_error_px=-1.0)
+
+
+def test_merge_patch_strokes_cap_prefers_longer_strokes() -> None:
+    long_low_confidence = _line_points(10.0, 10.0, 40.0, 30.0)
+    short_high_confidence = _line_points(100.0, 100.0, 103.0, 104.0)
+    candidates = [
+        PatchStroke(points=short_high_confidence, existence=0.99, origin=(0, 0)),
+        PatchStroke(points=long_low_confidence, existence=0.5, origin=(0, 0)),
+    ]
+    kept = merge_patch_strokes(candidates, max_strokes=1)
+    assert len(kept) == 1
+    assert kept[0].existence == pytest.approx(0.5)
+    assert np.allclose(kept[0].points[0], [10.0, 10.0])
+    assert np.allclose(kept[0].points[-1], [40.0, 30.0])
 
 
 def test_load_stroke_model_round_trip(tmp_path: Path) -> None:
