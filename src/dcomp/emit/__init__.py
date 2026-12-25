@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from dcomp.emit.base import EmitResult, Emitter, Expression
 from dcomp.emit.selection import select_tier, selected_curve_layer_ids
+from dcomp.emit.strokes import (
+    StrokePlotResult,
+    emit_stroke_document,
+    plot_stroke_document,
+    render_stroke_viewer_html,
+)
 from dcomp.emit.tier_curves import TierCEmitter, TierCurveEmitter, TierPlEmitter
 from dcomp.emit.tier_line import TierLineEmitter
 from dcomp.emit.tier_p import TierPEmitter
-from dcomp.emit.viewer import render_viewer_html
+from dcomp.emit.viewer import render_viewer_html, render_viewer_html_for_bounds
 from dcomp.ir.model import Document
 
 
@@ -51,9 +57,14 @@ __all__ = [
     "TierLineEmitter",
     "TierPEmitter",
     "TierPlEmitter",
+    "StrokePlotResult",
     "emit_document",
+    "emit_stroke_document",
     "get_emitter",
+    "plot_stroke_document",
+    "render_stroke_viewer_html",
     "render_viewer_html",
+    "render_viewer_html_for_bounds",
     "select_tier",
     "selected_curve_layer_ids",
 ]

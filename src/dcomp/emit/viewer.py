@@ -6,7 +6,7 @@ import html
 import json
 
 from dcomp.emit.base import Expression
-from dcomp.ir.model import Document
+from dcomp.ir.model import Document, ViewBounds
 
 _API_PLACEHOLDER = "__API_KEY__"
 _API_URL = "https://www.desmos.com/api/v1.11/calculator.js?apiKey="
@@ -17,30 +17,42 @@ def _script_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
 
 
-def render_viewer_html(
-    doc: Document,
+def _bounds_dict(bounds: ViewBounds | dict[str, float]) -> dict[str, float]:
+    if isinstance(bounds, ViewBounds):
+        return {
+            "left": bounds.left,
+            "right": bounds.right,
+            "bottom": bounds.bottom,
+            "top": bounds.top,
+        }
+    return {
+        "left": float(bounds["left"]),
+        "right": float(bounds["right"]),
+        "bottom": float(bounds["bottom"]),
+        "top": float(bounds["top"]),
+    }
+
+
+def render_viewer_html_for_bounds(
+    bounds: ViewBounds | dict[str, float],
     expressions: list[Expression],
     *,
+    title: str | None = None,
     api_key: str | None = None,
     overlay_data_uri: str | None = None,
     screenshot: bool = False,
 ) -> str:
-    """Return a self-contained viewer page with expressions inlined.
+    """Render a self-contained viewer from graph bounds + expressions.
 
-    ``screenshot=True`` hides all calculator chrome so a viewport-sized
-    screenshot contains only the graph paper (used by the Desmos renderer).
+    ``api_key=None`` writes the placeholder string, never a real key.  When a
+    key is supplied it is only embedded in the returned HTML (write such files
+    under gitignored output paths).
     """
     key = api_key if api_key else _API_PLACEHOLDER
-    bounds = doc.coordinate_system.view_bounds
-    bounds_obj = {
-        "left": bounds.left,
-        "right": bounds.right,
-        "bottom": bounds.bottom,
-        "top": bounds.top,
-    }
+    bounds_obj = _bounds_dict(bounds)
     expr_json = _script_json([expr.to_dict() for expr in expressions])
     bounds_json = _script_json(bounds_obj)
-    title = html.escape(f"dcomp viewer — {len(expressions)} expressions", quote=True)
+    page_title = html.escape(title or f"dcomp viewer — {len(expressions)} expressions", quote=True)
 
     if screenshot:
         calc_options = (
@@ -79,7 +91,7 @@ def render_viewer_html(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title}</title>
+  <title>{page_title}</title>
   <style>
     html, body {{ margin: 0; height: 100%; font-family: system-ui, sans-serif; }}
     #calc {{ width: 100%; height: 100vh; }}
@@ -114,3 +126,25 @@ def render_viewer_html(
 </body>
 </html>
 """
+
+
+def render_viewer_html(
+    doc: Document,
+    expressions: list[Expression],
+    *,
+    api_key: str | None = None,
+    overlay_data_uri: str | None = None,
+    screenshot: bool = False,
+) -> str:
+    """Return a self-contained viewer page for an IR document."""
+    return render_viewer_html_for_bounds(
+        doc.coordinate_system.view_bounds,
+        expressions,
+        title=f"dcomp viewer — {len(expressions)} expressions",
+        api_key=api_key,
+        overlay_data_uri=overlay_data_uri,
+        screenshot=screenshot,
+    )
+
+
+__all__ = ["render_viewer_html", "render_viewer_html_for_bounds"]

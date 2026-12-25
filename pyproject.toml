@@ -6,7 +6,6 @@ build-backend = "setuptools.build_meta"
 name = "dcomp"
 version = "0.1.0"
 description = "Desmos Compiler: turn a raster image into a Desmos graph"
-readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pillow>=10",
@@ -23,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 api = ["playwright>=1.44"]
+ml = ["torch>=2.2"]
 refine = ["torch", "pydiffvg", "mediapipe", "lpips"]
 dev = [
     "pytest>=8",
@@ -60,6 +60,7 @@ layers = [
     "dcomp.studio",
     "dcomp.evaluate",
     "dcomp.pipeline",
+    "dcomp.ml",
     "dcomp.assemble | dcomp.fit",
     "dcomp.trace",
     "dcomp.preprocess | dcomp.quantize",

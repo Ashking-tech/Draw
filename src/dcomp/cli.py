@@ -12,12 +12,13 @@ from pydantic import ValidationError
 
 from dcomp import __version__
 from dcomp.config import resolve_config
-from dcomp.emit import emit_document, render_viewer_html
+from dcomp.emit import emit_document, plot_stroke_document, render_viewer_html
 from dcomp.env import load_dotenv
 from dcomp.evaluate.experiments import e2_from_files, run_e1
 from dcomp.evaluate.line_metrics import compute_line_metrics
 from dcomp.evaluate.metrics import compute_metrics
 from dcomp.evaluate.report import generate_report
+from dcomp.evaluate.stroke_metrics import score_stroke_file
 from dcomp.evaluate.sweep import (
     expand_sweep,
     load_grid,
@@ -25,6 +26,7 @@ from dcomp.evaluate.sweep import (
     run_sweep,
 )
 from dcomp.ir import load_document
+from dcomp.ir.strokes import load_strokes
 from dcomp.pipeline import overlay_data_uri, run_pipeline
 from dcomp.render import render_desmos, save_self_render
 from dcomp.studio import serve as serve_studio
@@ -232,6 +234,79 @@ def _split_csv(raw: str, cast, name: str) -> list:
     if not values:
         raise ValueError(f"{name} must not be empty")
     return values
+
+
+@app.command("score-strokes")
+def score_strokes_cmd(
+    strokes: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="Stroke JSON file."),
+    ],
+    target: Annotated[
+        Path,
+        typer.Option(
+            "--target", exists=True, dir_okay=False, readable=True, help="Target line image."
+        ),
+    ],
+    stroke_width: float = typer.Option(1.5, "--stroke-width", min=0.1),
+    ink_threshold: float = typer.Option(0.25, "--ink-threshold", min=0.0, max=1.0),
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Optional JSON output path.")
+    ] = None,
+) -> None:
+    """Score a stroke JSON file against a target image using the canonical rasterizer."""
+    try:
+        score = score_stroke_file(
+            strokes, target, stroke_width=stroke_width, ink_threshold=ink_threshold
+        )
+    except (ValueError, OSError, RuntimeError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    text = json.dumps(score.to_dict(), indent=2, sort_keys=True)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
+    typer.echo(text)
+
+
+@app.command("plot-strokes")
+def plot_strokes_cmd(
+    strokes: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="Stroke JSON file."),
+    ],
+    out: Annotated[
+        Path, typer.Option("--out", "-o", help="Output directory for graph.txt + viewer.html.")
+    ] = Path("out/stroke-demo"),
+    precision: int = typer.Option(3, "--precision", min=0, max=8),
+    line_width: float = typer.Option(1.5, "--line-width", min=0.1),
+    api_key: str | None = typer.Option(
+        None, "--api-key", help="Desmos API key for viewer.html (or DESMOS_API_KEY)."
+    ),
+    overlay: Annotated[
+        Path | None,
+        typer.Option("--overlay", exists=True, dir_okay=False, help="Optional image to overlay."),
+    ] = None,
+) -> None:
+    """Emit graph.txt and viewer.html from a stroke JSON file (y flip handled)."""
+    key = api_key if api_key is not None else os.environ.get("DESMOS_API_KEY")
+    try:
+        doc = load_strokes(strokes)
+        result = plot_stroke_document(
+            doc,
+            out,
+            precision=precision,
+            line_width=line_width,
+            api_key=key,
+            overlay_path=overlay,
+        )
+    except (ValidationError, ValueError, OSError, RuntimeError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(
+        f"plotted {len(result.emit_result.expressions)} stroke(s) -> "
+        f"{result.graph_text}, {result.viewer_html}"
+    )
 
 
 @app.command("render")

@@ -18,9 +18,8 @@ from dcomp.ir.model import (
     Ring,
     Segment,
     Source,
-    ViewBounds,
 )
-from dcomp.ir.transform import px_to_graph
+from dcomp.ir.transform import coordinate_system_for_image, px_to_graph
 from dcomp.trace.base import Coord, Region
 from dcomp.trace.topology import point_in_polygon
 
@@ -31,21 +30,7 @@ def _utc_now() -> str:
 
 def build_coordinate_system(width_px: int, height_px: int) -> CoordinateSystem:
     """Graph units: longest image side spans 10 units, origin at image centre."""
-    if width_px < 1 or height_px < 1:
-        raise ValueError("image dimensions must be >= 1")
-    units_per_px = 10.0 / max(width_px, height_px)
-    half_w = width_px * units_per_px / 2.0
-    half_h = height_px * units_per_px / 2.0
-    return CoordinateSystem(
-        units_per_px=units_per_px,
-        origin_px=[width_px / 2.0, height_px / 2.0],
-        view_bounds=ViewBounds(
-            left=-half_w,
-            right=half_w,
-            bottom=-half_h,
-            top=half_h,
-        ),
-    )
+    return coordinate_system_for_image(width_px, height_px)
 
 
 def _convert_point(point: Coord, cs: CoordinateSystem) -> list[float]:
