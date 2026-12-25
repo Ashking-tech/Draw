@@ -109,6 +109,16 @@ visual error with fewer strokes.
     - Final cap (demo: `200` curves) ranks by sampled length × existence so
       tiny noise marks are dropped before longer useful strokes.
 
+11. **Classical baseline and real-image labels**
+    - XDoG line map → threshold (`0.35`) → remove tiny components (`12 px`) →
+      skeletonize → trace pixel graph with junction clusters and no staircase
+      diagonal shortcuts → smooth/resample paths → recursive fixed-endpoint
+      cubic fitting (`1.5 px` default deviation tolerance), longest-stroke cap.
+    - Outputs the same canonical `StrokeDocument` JSON as the model; CLI
+      `dcomp classical IMAGE -o out/classical/strokes.json`.
+    - Doubles as the classical baseline for Phase 4 comparison and as a way
+      to create cubic training labels from allowed real art.
+
 ## Implementation status
 
 - [x] Decisions recorded (`goal.md`)
@@ -144,8 +154,15 @@ visual error with fewer strokes.
       0.36→0.52 / 0.55→0.74 / 0.25→0.46; these are smoke tests only, not the
       frozen eval set. Real-image quality (especially anime line art) still
       needs allowed-art fine-tuning in Phase 4.
-- [ ] Phase 4: freeze 100-image test set, centerline classical baseline,
-      allowed-art fine-tune, error-vs-stroke plot
+- [ ] Phase 4 (partial): classical baseline implemented
+      (`fit/classical.py`, shared `fit/cubic.py`, CLI `dcomp classical`).
+      Smoke comparison at ≤200 curves vs XDoG-extracted target lines:
+      `lineart` baseline 58 strokes F1@2px 0.998 / Chamfer 0.26 px vs model
+      81 strokes 0.636 / 2.34 px; `logo` 200 → 0.955 / 0.57 vs 188 → 0.520 /
+      2.96; `graphic` 57 → 0.955 / 0.48 vs 196 → 0.741 / 1.81; `portrait`
+      200 → 0.757 / 2.00 vs 200 → 0.464 / 3.37. These are smoke samples only;
+      remaining: frozen 100-image test set, allowed-art fine-tune, error-vs-
+      stroke plot
 - [ ] Phase 5: clean demo, README/report with failure cases
 
 ## Measured Desmos curve budget (Phase 1)
@@ -194,6 +211,10 @@ Working target for the first end-to-end demo: keep a single graph under about
 
 # Phase 3: local before/after upload demo (uses newest scaled checkpoint)
 .venv/bin/dcomp demo --port 8766 --device cpu
+
+# Phase 4: classical baseline -> stroke JSON + smoke score
+.venv/bin/dcomp classical assets/samples/lineart.png \
+  -o out/classical/lineart.json --tolerance 1.5 --max-strokes 200
 
 # tests
 .venv/bin/pytest -q

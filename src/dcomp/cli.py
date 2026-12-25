@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Annotated
 
+import numpy as np
 import typer
+from PIL import Image
 from pydantic import ValidationError
 
 from dcomp import __version__
@@ -26,7 +29,7 @@ from dcomp.evaluate.sweep import (
     run_sweep,
 )
 from dcomp.ir import load_document
-from dcomp.ir.strokes import load_strokes
+from dcomp.ir.strokes import load_strokes, save_strokes
 from dcomp.pipeline import overlay_data_uri, run_pipeline
 from dcomp.render import render_desmos, save_self_render
 from dcomp.studio import serve as serve_studio
@@ -267,6 +270,84 @@ def score_strokes_cmd(
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text + "\n", encoding="utf-8")
     typer.echo(text)
+
+
+@app.command("classical")
+def classical_cmd(
+    image: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, readable=True, help="Input image."),
+    ],
+    out: Annotated[
+        Path,
+        typer.Option("--out", "-o", help="Output stroke JSON path."),
+    ] = Path("out/classical/strokes.json"),
+    threshold: float = typer.Option(
+        0.35, "--threshold", min=0.0, max=1.0, help="XDoG threshold before skeletonizing."
+    ),
+    tolerance: float = typer.Option(
+        1.5, "--tolerance", min=0.05, help="Max cubic fit deviation in pixels."
+    ),
+    max_strokes: int = typer.Option(200, "--max-strokes", min=1, help="Longest-stroke cap."),
+    max_side: int = typer.Option(512, "--max-side", min=16, max=4096, help="Max image side."),
+    stroke_width: float = typer.Option(
+        1.6, "--stroke-width", min=0.1, help="Raster width used for score diagnostics."
+    ),
+) -> None:
+    """Classical baseline: XDoG -> threshold -> skeletonize -> fit cubics."""
+    from dcomp.evaluate.stroke_metrics import score_rendered_mask
+    from dcomp.fit.classical import ClassicalBaselineConfig, vectorize_classical_image
+    from dcomp.preprocess.resize import preprocess_image
+    from dcomp.render.strokes import rasterize_stroke_document
+    from dcomp.trace.xdog import extract_xdog_line_map
+
+    try:
+        with Image.open(image) as opened:
+            rgb_image = preprocess_image(opened, max_side=max_side)
+        rgb = np.asarray(rgb_image, dtype=np.uint8)
+        config = ClassicalBaselineConfig(
+            line_threshold=threshold,
+            tolerance_px=tolerance,
+            max_strokes=max_strokes,
+        )
+        started = time.perf_counter()
+        doc = vectorize_classical_image(rgb, config=config)
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        save_strokes(doc, out)
+        line_map = extract_xdog_line_map(rgb)
+        coverage = rasterize_stroke_document(
+            doc,
+            height=doc.image_height,
+            width=doc.image_width,
+            stroke_width=stroke_width,
+        )
+        score = score_rendered_mask(
+            coverage >= 0.25,
+            line_map >= 0.25,
+            stroke_count=len(doc.strokes),
+            render_ms=elapsed_ms,
+        )
+    except (ValueError, OSError, RuntimeError) as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+    typer.echo(f"wrote {out} ({len(doc.strokes)} strokes in {elapsed_ms:.0f} ms)")
+    typer.echo(
+        json.dumps(
+            {
+                "chamfer_distance_px": round(score.chamfer_distance_px, 3),
+                "f1_at_2px": round(score.f1_at_2px, 4),
+                "image_height": doc.image_height,
+                "image_width": doc.image_width,
+                "max_strokes": max_strokes,
+                "stroke_count": len(doc.strokes),
+                "threshold": threshold,
+                "tolerance_px": tolerance,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
 
 
 @app.command("plot-strokes")
