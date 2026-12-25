@@ -119,6 +119,23 @@ visual error with fewer strokes.
     - Doubles as the classical baseline for Phase 4 comparison and as a way
       to create cubic training labels from allowed real art.
 
+12. **Real anime split and pilot patch dataset (`anime_v1`)**
+    - Source `data/anime_images`: 231 show folders / 82,960 JPGs, left
+      untouched. Split by whole show with seed `0`:
+      206 train shows → 1,000 images, 10 val shows → 150 images,
+      15 held-out test shows → 100 images; zero show overlap.
+    - `scripts/prepare_anime_dataset.py` extracts XDoG line maps and uncapped
+      classical cubic labels per image, tiles 64×64 stride-56 patches, keeps
+      top 10 longest clipped strokes touching each patch, and writes
+      `patches_{train,val,test}.npz` + `manifest.json` +
+      `test_hashes.sha256` under gitignored `data/real_patches/anime_v1/`.
+    - Generated counts: train 18,364 patches (17,713 non-empty, 651 empty),
+      val 2,770 (2,661 non-empty, 109 empty), test 1,855 (1,802 non-empty,
+      53 empty). All 100 test SHA-256 hashes verified; dataset ~165 MB.
+    - Empty patches are intentionally rarer than the 10% target because real
+      anime frames have ink almost everywhere. Patch labels are dense (mean
+      8.9–9.1 of 10 slots active) and are for fine-tuning; train/val only.
+
 ## Implementation status
 
 - [x] Decisions recorded (`goal.md`)
@@ -160,9 +177,11 @@ visual error with fewer strokes.
       `lineart` baseline 58 strokes F1@2px 0.998 / Chamfer 0.26 px vs model
       81 strokes 0.636 / 2.34 px; `logo` 200 → 0.955 / 0.57 vs 188 → 0.520 /
       2.96; `graphic` 57 → 0.955 / 0.48 vs 196 → 0.741 / 1.81; `portrait`
-      200 → 0.757 / 2.00 vs 200 → 0.464 / 3.37. These are smoke samples only;
-      remaining: frozen 100-image test set, allowed-art fine-tune, error-vs-
-      stroke plot
+      200 → 0.757 / 2.00 vs 200 → 0.464 / 3.37. These are smoke samples only.
+      Real dataset prepared: show-disjoint 1,000/150/100 images and 18,364/
+      2,770/1,855 patches in gitignored `data/real_patches/anime_v1/` (100
+      frozen test hashes verified). Remaining: real-image fine-tune, held-out
+      full-image comparison, error-vs-stroke plot
 - [ ] Phase 5: clean demo, README/report with failure cases
 
 ## Measured Desmos curve budget (Phase 1)
@@ -215,6 +234,9 @@ Working target for the first end-to-end demo: keep a single graph under about
 # Phase 4: classical baseline -> stroke JSON + smoke score
 .venv/bin/dcomp classical assets/samples/lineart.png \
   -o out/classical/lineart.json --tolerance 1.5 --max-strokes 200
+
+# Phase 4: curate show-disjoint anime split + classical patch labels
+.venv/bin/python scripts/prepare_anime_dataset.py --workers 6
 
 # tests
 .venv/bin/pytest -q
