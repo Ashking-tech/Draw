@@ -1,15 +1,22 @@
 """Stage 3 — fit: reduce geometry to the tier's representation.
 
-M1 implements the tier-P path (polygon): arc-length resampling capped at
-``vertices_per_region`` followed by Douglas–Peucker at tolerance ``epsilon``.
-Tiers PL/C (cubic fitting) arrive in M3.
+Tier P uses arc-length resampling capped at ``vertices_per_region`` followed
+by Douglas–Peucker at tolerance ``epsilon``. Tiers PL/C preserve/derive cubic
+Bézier segments via a segment-merge pass (backend A) or recursive cubic fit
+(line-only rings), while also preparing a coarse fill polygon capped at
+``vertices_per_region``. A small outward polygon bleed closes anti-aliasing
+seams between adjacent fills.
 """
 
 from __future__ import annotations
 
+from dcomp.fit.curves import fit_ring_cubics, offset_closed_polygon
 from dcomp.fit.resample import simplify_ring
+from dcomp.fit.validate import ring_self_intersects
 from dcomp.trace.base import Region, TracedRing
 from dcomp.trace.topology import polygon_signed_area
+
+_CURVE_TIERS = {"pl", "curve"}
 
 
 def _ring_suffix(idx: int) -> str:
@@ -26,7 +33,8 @@ def _region_bbox(rings: list[TracedRing]) -> tuple[float, float, float, float]:
     xs: list[float] = []
     ys: list[float] = []
     for ring in rings:
-        for x, y in ring.vertices:
+        points = ring.sampled if ring.sampled is not None else ring.vertices
+        for x, y in points:
             xs.append(x)
             ys.append(y)
     if not xs:
@@ -40,18 +48,57 @@ def _region_area(rings: list[TracedRing]) -> float:
     return max(0.0, outer - holes)
 
 
+def _apply_bleed(
+    ring: TracedRing,
+    *,
+    tier: str,
+    bleed_px: float,
+    region_id: str,
+    warnings: list[str],
+) -> None:
+    if bleed_px <= 0:
+        return
+    if tier == "polygon":
+        original = list(ring.vertices)
+        if len(original) < 3:
+            return
+        bled = offset_closed_polygon(original, bleed_px)
+        area = abs(polygon_signed_area(bled))
+        if area > 1e-9 and not ring_self_intersects(bled):
+            ring.vertices = bled
+            ring.area_px = area
+        else:
+            warnings.append(
+                f"fit[{region_id}]: bleed skipped for ring {ring.id} (self-intersection)"
+            )
+    else:
+        if ring.sampled is None or len(ring.sampled) < 3:
+            return
+        original = list(ring.sampled)
+        bled = offset_closed_polygon(original, bleed_px)
+        area = abs(polygon_signed_area(bled))
+        if area > 1e-9 and not ring_self_intersects(bled):
+            ring.sampled = bled
+            ring.area_px = area
+        else:
+            warnings.append(
+                f"fit[{region_id}]: bleed skipped for ring {ring.id} (self-intersection)"
+            )
+
+
 def fit_regions(
     regions: list[Region],
     *,
     tier: str = "polygon",
     epsilon: float = 1.0,
     vertices_per_region: int = 48,
+    bleed_px: float = 0.0,
 ) -> tuple[list[Region], list[str]]:
-    """Simplify regions in pixel coordinates, then deterministically reindex."""
-    if tier != "polygon":
-        raise NotImplementedError(
-            f"tier {tier!r} is not implemented in M1; only tier 'polygon' is available"
-        )
+    """Simplify/fit regions in pixel coordinates, then deterministically reindex."""
+    if tier == "polyline":
+        tier = "pl"
+    if tier not in {"polygon", *_CURVE_TIERS}:
+        raise ValueError(f"unknown tier: {tier!r}")
     if epsilon <= 0:
         raise ValueError("epsilon must be > 0")
 
@@ -61,14 +108,28 @@ def fit_regions(
     for region in regions:
         new_rings: list[TracedRing] = []
         for ring in region.rings:
-            simplified, warning = simplify_ring(
-                ring,
-                epsilon=epsilon,
-                vertices_per_region=vertices_per_region,
-            )
+            if tier == "polygon":
+                simplified, warning = simplify_ring(
+                    ring,
+                    epsilon=epsilon,
+                    vertices_per_region=vertices_per_region,
+                )
+            else:
+                simplified, warning = fit_ring_cubics(
+                    ring,
+                    epsilon=epsilon,
+                    vertices_per_region=vertices_per_region,
+                )
             if warning:
                 warnings.append(f"fit[{region.id}]: {warning}")
             if simplified is not None:
+                _apply_bleed(
+                    simplified,
+                    tier=tier,
+                    bleed_px=bleed_px,
+                    region_id=region.id,
+                    warnings=warnings,
+                )
                 new_rings.append(simplified)
 
         kept_ids = {ring.id for ring in new_rings}
@@ -86,7 +147,11 @@ def fit_regions(
             warnings.append(f"fit[{region.id}]: region dropped (no outer rings)")
             continue
         for ring in filtered:
-            ring.area_px = abs(polygon_signed_area(ring.vertices))
+            if tier == "polygon":
+                ring.area_px = abs(polygon_signed_area(ring.vertices))
+            else:
+                points = ring.sampled if ring.sampled is not None else ring.vertices
+                ring.area_px = abs(polygon_signed_area(points))
         area = _region_area(filtered)
         if area <= 0:
             warnings.append(f"fit[{region.id}]: region dropped (zero area)")

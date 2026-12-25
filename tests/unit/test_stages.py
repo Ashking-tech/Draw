@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
 from dcomp.cli import app
 from dcomp.config import RunConfig
 from dcomp.fit import _ring_suffix
+from dcomp.fit.curves import fit_ring_cubics, offset_closed_polygon
 from dcomp.ir import load_document
 from dcomp.pipeline import run_pipeline
 from dcomp.preprocess.resize import preprocess_image
 from dcomp.quantize.cleanup import cleanup_labels
 from dcomp.quantize.kmeans import quantize
+from dcomp.trace.base import TracedRing, TracedSegment
 from dcomp.trace.potrace import parse_svg, potrace_available, trace_mask_potrace
 
 runner = CliRunner()
@@ -198,8 +202,109 @@ def test_cli_run_and_view(tmp_path: Path) -> None:
     assert "TESTKEY" in viewer.read_text(encoding="utf-8")
 
 
-def test_cli_rejects_unimplemented_tier(tmp_path: Path) -> None:
+def test_cli_rejects_unknown_tier(tmp_path: Path) -> None:
     image = tiny_image(tmp_path / "tiny.png")
-    result = runner.invoke(app, ["run", str(image), "-o", str(tmp_path / "o"), "--tier", "curve"])
+    result = runner.invoke(app, ["run", str(image), "-o", str(tmp_path / "o"), "--tier", "text"])
     assert result.exit_code == 2
     assert "ERROR" in result.output
+
+
+def test_curve_tier_pipeline_and_bleed(tmp_path: Path) -> None:
+    image = tiny_image(tmp_path / "tiny.png")
+    out = tmp_path / "curve-out"
+    cfg = RunConfig(
+        colors=4,
+        epsilon=0.5,
+        tier="curve",
+        vertices_per_region=12,
+        precision=2,
+        bleed_px=0.25,
+    )
+    result = run_pipeline(image, out, cfg)
+    doc = load_document(out / "04-graph.json")
+    assert doc.budget.curves > 0
+    assert doc.budget.expressions == doc.budget.fills + doc.budget.curves
+    assert any("t^{3}" in expr.latex for expr in result.emit_result.expressions)
+    assert (out / "render-self.png").exists()
+    assert "tier=curve" in (out / "graph.txt").read_text(encoding="utf-8")
+
+
+def test_hard_cap_falls_back_to_polygon_then_raises(tmp_path: Path) -> None:
+    image = tiny_image(tmp_path / "tiny.png")
+    out = tmp_path / "fallback-out"
+    cfg = RunConfig(
+        colors=4,
+        epsilon=0.5,
+        tier="curve",
+        vertices_per_region=12,
+        precision=2,
+        max_expressions=4,
+        max_vertices=1000,
+    )
+    result = run_pipeline(image, out, cfg)
+    doc = load_document(out / "04-graph.json")
+    assert doc.budget.expressions <= 4
+    assert doc.budget.curves == 0
+    assert doc.metadata.config["tier"] == "polygon"
+    assert any("fell back to tier polygon" in warning for warning in result.warnings)
+    assert "tier=polygon" in (out / "graph.txt").read_text(encoding="utf-8")
+
+    with pytest.raises(ValueError, match="budget exceeds hard caps"):
+        run_pipeline(
+            image,
+            tmp_path / "error-out",
+            RunConfig(
+                colors=4,
+                epsilon=0.5,
+                vertices_per_region=12,
+                max_expressions=1,
+                max_vertices=1000,
+            ),
+        )
+
+
+def test_cubic_merge_monotonic_and_outward_bleed() -> None:
+    n = 12
+    radius = 30.0
+    vertices = [
+        (
+            50.0 + radius * math.cos(2 * math.pi * i / n),
+            50.0 + radius * math.sin(2 * math.pi * i / n),
+        )
+        for i in range(n)
+    ]
+    segments = []
+    for i in range(n):
+        p0 = vertices[i]
+        p1 = vertices[(i + 1) % n]
+        # Cubic controls on the chord: exercises the merge pass while keeping
+        # the ring simple and closed.
+        c1 = (p0[0] + (p1[0] - p0[0]) / 3.0, p0[1] + (p1[1] - p0[1]) / 3.0)
+        c2 = (p0[0] + 2.0 * (p1[0] - p0[0]) / 3.0, p0[1] + 2.0 * (p1[1] - p0[1]) / 3.0)
+        segments.append(TracedSegment("cubic", i, (i + 1) % n, c1, c2))
+
+    def ring() -> TracedRing:
+        return TracedRing(
+            id="r0001/a",
+            role="outer",
+            parent=None,
+            closed=True,
+            area_px=100.0,
+            vertices=list(vertices),
+            segments=list(segments),
+        )
+
+    counts = []
+    for eps in (0.05, 0.5, 5.0):
+        fitted, _ = fit_ring_cubics(ring(), epsilon=eps, vertices_per_region=48)
+        assert fitted is not None
+        counts.append(len(fitted.segments))
+    assert counts == sorted(counts, reverse=True)
+    assert counts[0] >= counts[-1] >= 3
+
+    square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+    bled = offset_closed_polygon(square, 1.0)
+    assert bled[0] == pytest.approx((-1.0, -1.0))
+    assert bled[1] == pytest.approx((11.0, -1.0))
+    assert bled[2] == pytest.approx((11.0, 11.0))
+    assert bled[3] == pytest.approx((-1.0, 11.0))

@@ -141,6 +141,7 @@ def run_pipeline(
         tier=cfg.tier,
         epsilon=cfg.epsilon,
         vertices_per_region=cfg.vertices_per_region,
+        bleed_px=cfg.bleed_px,
     )
     warnings.extend(fit_warnings)
     save_regions(fitted, out / "03-regions.json")
@@ -160,7 +161,41 @@ def run_pipeline(
     timings["assemble"] = _ms(start)
 
     start = time.perf_counter()
-    emit_result = emit_document(doc, tier=cfg.tier, precision=cfg.precision)
+    emit_result = emit_document(
+        doc,
+        tier=cfg.tier,
+        precision=cfg.precision,
+        top_layers=cfg.pl_top_layers,
+    )
+    if (
+        emit_result.budget.expressions > cfg.max_expressions
+        or emit_result.budget.vertices > cfg.max_vertices
+    ):
+        warnings.append(
+            f"emit: tier {cfg.tier} budget expressions={emit_result.budget.expressions} "
+            f"vertices={emit_result.budget.vertices} exceeds caps "
+            f"({cfg.max_expressions}, {cfg.max_vertices})"
+        )
+        if cfg.tier != "polygon":
+            fallback = emit_document(doc, tier="polygon", precision=cfg.precision)
+            warnings.append(
+                "emit: fell back to tier polygon to respect hard caps "
+                f"(expressions={fallback.budget.expressions}, "
+                f"vertices={fallback.budget.vertices})"
+            )
+            emit_result = fallback
+            # Keep IR metadata, graph.txt and self-render aligned with the
+            # tier that actually ships after the fallback.
+            doc.metadata.config["tier"] = "polygon"
+        if (
+            emit_result.budget.expressions > cfg.max_expressions
+            or emit_result.budget.vertices > cfg.max_vertices
+        ):
+            raise ValueError(
+                "budget exceeds hard caps: "
+                f"expressions={emit_result.budget.expressions} (cap {cfg.max_expressions}), "
+                f"vertices={emit_result.budget.vertices} (cap {cfg.max_vertices})"
+            )
     timings["emit"] = _ms(start)
     doc.budget = emit_result.budget
 

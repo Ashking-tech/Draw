@@ -97,7 +97,7 @@ def run_cmd(
     epsilon: float | None = typer.Option(
         None, "--epsilon", min=0.01, help="Fit tolerance in pixels."
     ),
-    tier: str | None = typer.Option(None, "--tier", help="Emitter tier (M1: polygon)."),
+    tier: str | None = typer.Option(None, "--tier", help="Emitter tier: polygon | pl | curve."),
     vertices: int | None = typer.Option(None, "--vertices", min=3, help="Max vertices per region."),
     precision: int | None = typer.Option(
         None, "--precision", min=0, help="Decimals in emitted LaTeX."
@@ -108,6 +108,12 @@ def run_cmd(
     ),
     fill_opacity: float | None = typer.Option(
         None, "--fill-opacity", min=0.0, max=1.0, help="Polygon fill opacity."
+    ),
+    bleed: float | None = typer.Option(
+        None, "--bleed", min=0.0, help="Outward fill bleed in pixels (seam mitigation)."
+    ),
+    pl_top_layers: int | None = typer.Option(
+        None, "--pl-top-layers", min=1, help="Tier PL: number of top saliency layers to curve."
     ),
     max_side: int | None = typer.Option(
         None, "--max-side", min=8, help="Max preprocessed image side."
@@ -134,6 +140,8 @@ def run_cmd(
         "seed": seed,
         "trace_backend": trace_backend,
         "fill_opacity": fill_opacity,
+        "bleed_px": bleed,
+        "pl_top_layers": pl_top_layers,
         "max_side": max_side,
     }
     try:
@@ -296,6 +304,15 @@ def sweep_cmd(
     epsilon: str = typer.Option("1.0", "--epsilon", help="Comma list of epsilon values."),
     tier: str = typer.Option("polygon", "--tier", help="Comma list of tiers."),
     vertices: str = typer.Option("48", "--vertices", help="Comma list of vertex caps."),
+    fill_opacity: str = typer.Option("1.0", "--fill-opacity", help="Comma list of fill opacities."),
+    bleed: str = typer.Option("0.0", "--bleed", help="Comma list of bleed pixels."),
+    pl_top_layers: str = typer.Option(
+        "4", "--pl-top-layers", help="Comma list of PL top-layer counts."
+    ),
+    max_expressions: int = typer.Option(
+        5000, "--max-expressions", min=1, help="Hard expression cap."
+    ),
+    max_vertices: int = typer.Option(70000, "--max-vertices", min=3, help="Hard vertex cap."),
     seeds: str = typer.Option("0", "--seeds", help="Comma list of seeds."),
     renderer: str = typer.Option("self", "--renderer", help="Renderer: self | desmos."),
     out_dir: Annotated[Path, typer.Option("--out-dir", help="Per-cell artifact root.")] = Path(
@@ -337,6 +354,21 @@ def sweep_cmd(
                 int,
                 "seeds",
             )
+            fill_opacity_values = _split_csv(
+                ",".join(str(v) for v in grid_values.get("fill_opacity", ["1.0"])),
+                float,
+                "fill_opacity",
+            )
+            bleed_raw = grid_values.get("bleed", grid_values.get("bleed_px", ["0.0"]))
+            bleed_values = _split_csv(",".join(str(v) for v in bleed_raw), float, "bleed")
+            top_layer_values = _split_csv(
+                ",".join(str(v) for v in grid_values.get("pl_top_layers", ["4"])),
+                int,
+                "pl_top_layers",
+            )
+            backend_values = [str(v) for v in grid_values.get("trace_backend", ["potrace"])]
+            grid_max_expressions = int(grid_values.get("max_expressions", [max_expressions])[0])
+            grid_max_vertices = int(grid_values.get("max_vertices", [max_vertices])[0])
             grid_max_side = int(grid_values.get("max_side", [max_side])[0])
             grid_precision = int(grid_values.get("precision", [precision])[0])
         else:
@@ -345,6 +377,12 @@ def sweep_cmd(
             tier_values = _split_csv(tier, str, "tier")
             vertices_values = _split_csv(vertices, int, "vertices")
             seed_values = _split_csv(seeds, int, "seeds")
+            fill_opacity_values = _split_csv(fill_opacity, float, "fill_opacity")
+            bleed_values = _split_csv(bleed, float, "bleed")
+            top_layer_values = _split_csv(pl_top_layers, int, "pl_top_layers")
+            backend_values = ["potrace"]
+            grid_max_expressions = max_expressions
+            grid_max_vertices = max_vertices
             grid_max_side = max_side
             grid_precision = precision
         if renderer == "desmos" and workers > 4:
@@ -360,6 +398,12 @@ def sweep_cmd(
             out_root=str(out_dir),
             max_side=grid_max_side,
             precision=grid_precision,
+            fill_opacities=fill_opacity_values,
+            bleeds=bleed_values,
+            pl_top_layers=top_layer_values,
+            trace_backends=backend_values,
+            max_expressions=grid_max_expressions,
+            max_vertices=grid_max_vertices,
         )
         rows = run_sweep(specs, out, workers=workers, api_key=api_key)
     except (ValueError, OSError, RuntimeError) as exc:

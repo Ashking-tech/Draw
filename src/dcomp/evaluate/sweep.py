@@ -35,6 +35,12 @@ class SweepSpec:
     seed: int = 0
     max_side: int = 640
     precision: int = 3
+    fill_opacity: float = 1.0  # E5
+    bleed_px: float = 0.0  # E5
+    pl_top_layers: int = 4  # E7-lite
+    trace_backend: str = "potrace"
+    max_expressions: int = 5000  # E6
+    max_vertices: int = 70000  # E6 + E3 corpus max
     renderer: str = "self"
     out_root: str = "out/sweep"
 
@@ -45,6 +51,12 @@ class SweepSpec:
             "tier": self.tier,
             "vertices": self.vertices,
             "seed": self.seed,
+            "fill_opacity": self.fill_opacity,
+            "bleed_px": self.bleed_px,
+            "pl_top_layers": self.pl_top_layers,
+            "trace_backend": self.trace_backend,
+            "max_expressions": self.max_expressions,
+            "max_vertices": self.max_vertices,
         }
 
     def cell(self) -> str:
@@ -74,6 +86,12 @@ class SweepSpec:
             seed=self.seed,
             max_side=self.max_side,
             precision=self.precision,
+            fill_opacity=self.fill_opacity,
+            bleed_px=self.bleed_px,
+            pl_top_layers=self.pl_top_layers,
+            trace_backend=self.trace_backend,  # type: ignore[arg-type]
+            max_expressions=self.max_expressions,
+            max_vertices=self.max_vertices,
         )
 
 
@@ -251,6 +269,12 @@ def expand_sweep(
     out_root: str = "out/sweep",
     max_side: int = 640,
     precision: int = 3,
+    fill_opacities: list[float] | None = None,
+    bleeds: list[float] | None = None,
+    pl_top_layers: list[int] | None = None,
+    trace_backends: list[str] | None = None,
+    max_expressions: int = 5000,
+    max_vertices: int = 70000,
 ) -> list[SweepSpec]:
     specs: list[SweepSpec] = []
     for image in images:
@@ -259,20 +283,30 @@ def expand_sweep(
                 for tier in tiers:
                     for vertex_count in vertices:
                         for seed in seeds or [0]:
-                            specs.append(
-                                SweepSpec(
-                                    image=image,
-                                    colors=color_count,
-                                    epsilon=epsilon,
-                                    tier=tier,
-                                    vertices=vertex_count,
-                                    seed=seed,
-                                    max_side=max_side,
-                                    precision=precision,
-                                    renderer=renderer,
-                                    out_root=out_root,
-                                )
-                            )
+                            for fill_opacity in fill_opacities or [1.0]:
+                                for bleed_px in bleeds or [0.0]:
+                                    for top_layers in pl_top_layers or [4]:
+                                        for trace_backend in trace_backends or ["potrace"]:
+                                            specs.append(
+                                                SweepSpec(
+                                                    image=image,
+                                                    colors=color_count,
+                                                    epsilon=epsilon,
+                                                    tier=tier,
+                                                    vertices=vertex_count,
+                                                    seed=seed,
+                                                    max_side=max_side,
+                                                    precision=precision,
+                                                    fill_opacity=fill_opacity,
+                                                    bleed_px=bleed_px,
+                                                    pl_top_layers=top_layers,
+                                                    trace_backend=trace_backend,
+                                                    max_expressions=max_expressions,
+                                                    max_vertices=max_vertices,
+                                                    renderer=renderer,
+                                                    out_root=out_root,
+                                                )
+                                            )
     return specs
 
 
@@ -280,7 +314,22 @@ def load_grid(path: str | Path) -> dict[str, list[Any]]:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
         raise ValueError("grid YAML must be a mapping")
-    allowed = {"colors", "epsilon", "tier", "vertices", "seed", "max_side", "precision"}
+    allowed = {
+        "colors",
+        "epsilon",
+        "tier",
+        "vertices",
+        "seed",
+        "max_side",
+        "precision",
+        "fill_opacity",
+        "bleed",
+        "bleed_px",
+        "pl_top_layers",
+        "trace_backend",
+        "max_expressions",
+        "max_vertices",
+    }
     unknown = sorted(set(raw) - allowed)
     if unknown:
         raise ValueError(f"unknown grid keys: {', '.join(unknown)}")

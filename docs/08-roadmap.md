@@ -67,15 +67,17 @@ Status: **met** — `report/` from `results/m2-desmos-graphic.jsonl`, E2
 
 ## M3 — Tuning and tiers (2 days)
 
-- [ ] Tier PL and tier C emitters (power-basis cubics).
-- [ ] Segment-merge pass in `fit` for backend A.
-- [ ] **E3, E4, E5, E6, E7** sweeps.
-- [ ] Tier-selection heuristic from E7.
-- [ ] Seam bleed + `fillOpacity` defaults from E5.
-- [ ] Hard caps in config from E6.
+- [x] Tier PL and tier C emitters (power-basis cubics).
+- [x] Segment-merge pass in `fit` for backend A.
+- [x] **E3, E4, E5, E6, E7** sweeps (E7 run in lighter 8-image form; see [15](15-m3-tuning-results.md)).
+- [x] Tier-selection heuristic from E7.
+- [x] Seam bleed + `fillOpacity` defaults from E5.
+- [x] Hard caps in config from E6.
 
 **Gate (S4):** full corpus Pareto figure with three tiers; defaults are
 justified by named experiments, not vibes; graph is still interactive.
+Status: **met** — `results/m3/report/index.html`, E7-lite limitation and all
+decision tables in [15](15-m3-tuning-results.md).
 
 ---
 

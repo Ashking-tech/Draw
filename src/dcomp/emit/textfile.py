@@ -12,11 +12,12 @@ def render_graph_text(
     layers_by_expr: dict[str, Layer],
     *,
     tier: str,
+    layer_count: int | None = None,
 ) -> str:
     """One LaTeX expression per line in draw order, with comment headers."""
+    count = layer_count if layer_count is not None else len(layers_by_expr)
     lines = [
-        f"# dcomp {__version__} | {len(layers_by_expr)} layers | tier={tier} "
-        f"| expressions={len(expressions)}"
+        f"# dcomp {__version__} | {count} layers | tier={tier} | expressions={len(expressions)}"
     ]
     for expr in expressions:
         layer = layers_by_expr.get(expr.id)

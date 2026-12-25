@@ -54,7 +54,19 @@ def test_sweep_runs_and_resumes(tmp_path: Path) -> None:
     for row in loaded:
         assert row["image"] == str(image)
         assert row["renderer"] == "self"
-        assert set(row["config"]) == {"colors", "epsilon", "tier", "vertices", "seed"}
+        assert set(row["config"]) == {
+            "colors",
+            "epsilon",
+            "tier",
+            "vertices",
+            "seed",
+            "fill_opacity",
+            "bleed_px",
+            "pl_top_layers",
+            "trace_backend",
+            "max_expressions",
+            "max_vertices",
+        }
         assert set(row["metrics"]) >= {
             "ssim",
             "ms_ssim",
@@ -80,14 +92,14 @@ def test_sweep_records_error_rows(tmp_path: Path) -> None:
     spec = SweepSpec(
         image=str(image),
         colors=2,
-        tier="curve",
+        tier="text",
         renderer="self",
         out_root=str(tmp_path / "out"),
     )
     rows = run_sweep([spec], tmp_path / "err.jsonl", workers=1)
     assert len(rows) == 1
     assert rows[0]["status"] == "error"
-    assert "NotImplementedError" in rows[0]["error"]
+    assert "ValueError" in rows[0]["error"]
 
 
 def test_aggregate_and_report_generation(tmp_path: Path) -> None:

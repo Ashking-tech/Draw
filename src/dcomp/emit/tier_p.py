@@ -71,5 +71,7 @@ class TierPEmitter:
             fills=len(expressions),
             estimated_state_bytes=state_bytes,
         )
-        text = render_graph_text(expressions, layers_by_expr, tier=self.tier)
+        text = render_graph_text(
+            expressions, layers_by_expr, tier=self.tier, layer_count=len(doc.layers)
+        )
         return EmitResult(expressions=expressions, text=text, budget=budget)

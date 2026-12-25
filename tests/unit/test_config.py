@@ -17,10 +17,20 @@ def test_defaults_and_metadata_subset() -> None:
         "vertices_per_region",
         "trace_backend",
         "fill_opacity",
+        "bleed_px",
+        "pl_top_layers",
+        "max_expressions",
+        "max_vertices",
         "seed",
     }
     assert meta["tier"] == "polygon"
+    assert cfg.fill_opacity == 1.0
+    assert cfg.bleed_px == 0.0
+    assert cfg.pl_top_layers == 4
+    assert cfg.max_expressions == 5000
+    assert cfg.max_vertices == 70000
     assert cfg.max_side == 640
+    assert RunConfig(tier="polyline").tier == "pl"
 
 
 def test_load_yaml_and_unknown_key(tmp_path: Path) -> None:
@@ -57,6 +67,10 @@ def test_precedence_cli_over_yaml_over_defaults(tmp_path: Path) -> None:
         ({"tier": "text"}, "tier"),
         ({"vertices_per_region": 2}, "vertices_per_region"),
         ({"fill_opacity": 1.5}, "fill_opacity"),
+        ({"bleed_px": -0.1}, "bleed_px"),
+        ({"pl_top_layers": 0}, "pl_top_layers"),
+        ({"max_expressions": 0}, "max_expressions"),
+        ({"max_vertices": 2}, "max_vertices"),
         ({"trace_backend": "magic"}, "trace_backend"),
     ],
 )

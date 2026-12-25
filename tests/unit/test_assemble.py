@@ -72,7 +72,7 @@ def test_assemble_square_transform_and_metadata() -> None:
     assert layer.bbox == pytest.approx([-5.0, -5.0, 5.0, 5.0])
     assert layer.area == pytest.approx(100.0)
     assert layer.rings[0].vertices[0] == pytest.approx([-5.0, 5.0])
-    assert layer.fill_opacity == pytest.approx(0.9)
+    assert layer.fill_opacity == pytest.approx(1.0)
 
 
 def test_assemble_is_deterministic() -> None:

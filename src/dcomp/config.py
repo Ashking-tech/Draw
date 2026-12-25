@@ -1,7 +1,7 @@
 """Pipeline configuration.
 
-Defaults are placeholders from the spec until the M2/M3 sweeps justify them.
-Every default that survives into the report must cite its experiment.
+Every default cites the experiment that set it; see
+``docs/15-m3-tuning-results.md`` for the full M3 decision tables.
 """
 
 from __future__ import annotations
@@ -12,10 +12,11 @@ from typing import Any, Literal
 
 import yaml
 
-Tier = Literal["polygon", "polyline", "curve"]
+Tier = Literal["polygon", "pl", "curve"]
 TraceBackend = Literal["potrace", "contour"]
 
-_TIERS: tuple[str, ...] = ("polygon", "polyline", "curve")
+_TIERS: tuple[str, ...] = ("polygon", "pl", "curve")
+_TIER_ALIASES: dict[str, str] = {"polyline": "pl"}
 _TRACE_BACKENDS: tuple[str, ...] = ("potrace", "contour")
 
 
@@ -23,21 +24,37 @@ _TRACE_BACKENDS: tuple[str, ...] = ("potrace", "contour")
 class RunConfig:
     """Single configuration object for one pipeline run."""
 
+    # E3: SSIM/MS-SSIM plateau around k=12 (median SSIM 0.587, MS-SSIM 0.687).
     colors: int = 12
+    # E4: median SSIM peaks at epsilon=1.0 while segment count falls monotonically.
     epsilon: float = 1.0
+    # E7: polygon remains the safe interactive baseline/fallback; select_tier()
+    # recommends PL when the caller wants the best fidelity/cost middle tier.
     tier: Tier = "polygon"
-    vertices_per_region: int = 48
-    precision: int = 3
-    seed: int = 0
-    trace_backend: TraceBackend = "potrace"
-    fill_opacity: float = 0.9
-    max_side: int = 640
+    vertices_per_region: int = 48  # E1 / spec vertex cap.
+    precision: int = 3  # Spec: ~0.01 px at graph scale; more digits buy nothing.
+    seed: int = 0  # Fixed-seed determinism contract (S5).
+    trace_backend: TraceBackend = "potrace"  # Backend A (M1).
+    # E5: (fill_opacity=1.0, bleed=0.0) gave the best median SSIM (0.6302)
+    # and lowest color DeltaE (3.34); bleed only lowered SSIM and raised seam DeltaE.
+    fill_opacity: float = 1.0
+    bleed_px: float = 0.0
+    # E7-lite: top-4 PL matched or beat tier C on every tested image at fewer expressions.
+    pl_top_layers: int = 4
+    # E6: 5000 expressions (48 verts each) ~358 ms self-frame; 5000 is the
+    # tested ceiling and covers the full-corpus tier-P maximum (texture: 4780).
+    max_expressions: int = 5000
+    # E6 + E3: covers corpus tier-P max (63675 vertices); E6 96k vertices ~146 ms.
+    max_vertices: int = 70000
+    max_side: int = 640  # Pre-registered corpus preprocessing bound.
 
     def __post_init__(self) -> None:
         if self.colors < 2:
             raise ValueError("colors must be >= 2")
         if self.epsilon <= 0:
             raise ValueError("epsilon must be > 0")
+        if self.tier in _TIER_ALIASES:
+            object.__setattr__(self, "tier", _TIER_ALIASES[self.tier])
         if self.tier not in _TIERS:
             raise ValueError(f"tier must be one of {_TIERS}, got {self.tier!r}")
         if self.vertices_per_region < 3:
@@ -50,6 +67,14 @@ class RunConfig:
             )
         if not 0 <= self.fill_opacity <= 1:
             raise ValueError("fill_opacity must be in [0, 1]")
+        if self.bleed_px < 0:
+            raise ValueError("bleed_px must be >= 0")
+        if self.pl_top_layers < 1:
+            raise ValueError("pl_top_layers must be >= 1")
+        if self.max_expressions < 1:
+            raise ValueError("max_expressions must be >= 1")
+        if self.max_vertices < 3:
+            raise ValueError("max_vertices must be >= 3")
         if self.max_side < 8:
             raise ValueError("max_side must be >= 8")
 
@@ -70,6 +95,10 @@ class RunConfig:
                 "vertices_per_region",
                 "trace_backend",
                 "fill_opacity",
+                "bleed_px",
+                "pl_top_layers",
+                "max_expressions",
+                "max_vertices",
                 "seed",
             )
         }

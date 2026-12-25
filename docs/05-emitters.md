@@ -16,15 +16,17 @@ image complexity** — that's the whole trick, and it's why it's the default.
 The tier is a single enum in config. All three share the same IR and the same
 LaTeX primitives; they differ only in what gets emitted.
 
-### Tier selection heuristic (v1)
+### Tier selection heuristic (v2, from E7-lite)
 
 ```
-if budget_hint == "minimal"      → P
-elif L + estimated_segments < 250 → C
-else                              → PL, with cubics on the top-N saliency layers
+if budget_hint == "minimal" → P
+else                        → PL, with cubics on the top-N saliency layers
 ```
 
-Start dumb. The M3 sweep tells us the real crossover points.
+E7-lite found PL matched or beat tier C on SSIM for every tested image while
+emitting fewer expressions, so automatic C selection is disabled (C remains an
+explicit tier option). The default config tier stays P as the interactive
+baseline and hard-cap fallback. Details: [15](15-m3-tuning-results.md).
 
 ## LaTeX templates
 
