@@ -183,9 +183,15 @@ visual error with fewer strokes.
       frozen test hashes verified). Real-patch training support implemented
       (`load_patch_pool`, `train_synthetic.py --dataset real`) and frozen
       evaluation script added (`scripts/evaluate_anime.py`, hashes + models +
-      classical baseline, Chamfer/F1@1–2px); fine-tune and held-out evaluation
-      not yet run. Remaining: run real-image fine-tune, compare on frozen test,
-      error-vs-stroke plot
+      classical baseline, Chamfer/F1@1–2px).
+      Fine-tuned on local RTX 3050: `anime_v1` (600 steps, 32 s: val coord L1
+      0.1206, exist acc 0.953) and `anime_v2` (continued 3000 steps, 126 s:
+      val coord L1 0.1137, exist acc 0.955, plateaued). Frozen test (100
+      images, ≤200 strokes): classical 176.7 strokes F1@2 0.909 / Chamfer
+      0.80 px; synthetic-only 75.4 / 0.541 / 2.72 px; `anime_v1` 72.2 / 0.581
+      / 2.45 px; `anime_v2` 93.2 / 0.601 / 2.37 px. Fine-tuning helps but is
+      still far below baseline. Remaining: tune on validation, improve model/
+      labels or training, error-vs-stroke plot, wire chosen checkpoint to demo
 - [ ] Phase 5: clean demo, README/report with failure cases
 
 ## Measured Desmos curve budget (Phase 1)
