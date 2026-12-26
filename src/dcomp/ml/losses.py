@@ -15,6 +15,21 @@ class StrokeLossWeights:
     existence: float = 1.0
     existence_pos_weight: float = 1.0
     reverse_orientation: bool = True
+    curve_samples: int = 0
+
+
+def _sample_cubics(points: torch.Tensor, samples: int) -> torch.Tensor:
+    """Sample ``(B, K, 4, 2)`` cubic control points into ``(B, K, samples, 2)``."""
+    if samples < 2:
+        raise ValueError("curve_samples must be >= 2")
+    t = torch.linspace(0.0, 1.0, samples, dtype=points.dtype, device=points.device)
+    t = t.view(1, 1, samples, 1)
+    u = 1.0 - t
+    p0 = points[:, :, 0:1, :]
+    p1 = points[:, :, 1:2, :]
+    p2 = points[:, :, 2:3, :]
+    p3 = points[:, :, 3:4, :]
+    return (u**3) * p0 + 3 * (u**2) * t * p1 + 3 * u * (t**2) * p2 + (t**3) * p3
 
 
 def stroke_matching_loss(
@@ -34,6 +49,8 @@ def stroke_matching_loss(
     (``p0,c1,c2,p3`` or ``p3,c2,c1,p0``); the cheaper L1 orientation wins.
     """
     w = weights or StrokeLossWeights()
+    if w.curve_samples not in (0,) and w.curve_samples < 2:
+        raise ValueError("curve_samples must be 0 or >= 2")
     if points.ndim != 4 or points.shape[-2:] != (4, 2):
         raise ValueError(f"points must be (B, K, 4, 2); got {tuple(points.shape)}")
     batch, queries = points.shape[:2]
@@ -51,9 +68,16 @@ def stroke_matching_loss(
         )
     target_valid = target_valid.to(dtype=torch.bool)
 
-    pred_flat = points.reshape(batch, queries, 8)
-    target_flat = target_points.reshape(batch, queries, 8)
-    target_rev = target_points.flip(2).reshape(batch, queries, 8)
+    if w.curve_samples >= 2:
+        pred_flat = _sample_cubics(points, w.curve_samples).reshape(batch, queries, -1)
+        target_flat = _sample_cubics(target_points, w.curve_samples).reshape(batch, queries, -1)
+        target_rev = _sample_cubics(target_points.flip(2), w.curve_samples).reshape(
+            batch, queries, -1
+        )
+    else:
+        pred_flat = points.reshape(batch, queries, 8)
+        target_flat = target_points.reshape(batch, queries, 8)
+        target_rev = target_points.flip(2).reshape(batch, queries, 8)
 
     normal = torch.abs(pred_flat[:, :, None, :] - target_flat[:, None, :, :]).mean(dim=-1)
     if w.reverse_orientation:

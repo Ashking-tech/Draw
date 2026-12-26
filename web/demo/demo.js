@@ -7,16 +7,27 @@ const state = {
   title: 'Result',
   busy: false,
   samples: [],
+  modelStatus: null,
   desmosAvailable: false,
   plotOpen: false,
+  engine: 'hybrid',
+  detail: 'detailed',
+  lastBlob: null,
+  lastTitle: '',
+  showInputPreview: true,
+  autoLoaded: false,
+  copyTimer: null,
 };
 
 const els = {
   dropzone: $('#dropzone'),
   fileInput: $('#file-input'),
+  dropEmpty: $('#drop-empty'),
+  inputPreview: $('#input-preview'),
   samples: $('#samples'),
   sampleStatus: $('#sample-status'),
   modelPill: $('#model-pill'),
+  steps: $('#steps'),
   error: $('#error'),
   viewer: $('#viewer'),
   resultTitle: $('#result-title'),
@@ -26,29 +37,57 @@ const els = {
   afterImg: $('#after-img'),
   afterTag: $('#after-tag'),
   stats: $('#stats'),
+  ultraNote: $('#ultra-note'),
   loading: $('#loading'),
   loadingDetail: $('#loading-detail'),
   downloadPng: $('#download-png'),
   downloadJson: $('#download-json'),
   resetBtn: $('#reset-btn'),
+  copyExpressions: $('#copy-expressions'),
   plotBtn: $('#plot-btn'),
   plotOpen: $('#plot-open'),
   desmosPanel: $('#desmos-panel'),
   desmosFrame: $('#desmos-frame'),
   desmosNote: $('#desmos-note'),
+  engineControls: $('#engine-controls'),
+  detailControls: $('#detail-controls'),
 };
+
+const ENGINES = {
+  hybrid: 'hybrid',
+  classical: 'classical',
+  model: 'model',
+};
+
+const STEPS = ['upload', 'lines', 'curves'];
+
+function engineLabel(method) {
+  if (method === 'classical') return 'classical';
+  if (method === 'hybrid') return 'hybrid';
+  return 'model';
+}
+
+function setStep(active) {
+  const activeIndex = STEPS.indexOf(active);
+  $$('#steps [data-step]').forEach((step) => {
+    const index = STEPS.indexOf(step.dataset.step);
+    step.classList.toggle('active', index === activeIndex);
+    step.classList.toggle('done', index < activeIndex);
+    if (index === activeIndex) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+  });
+}
 
 function setModelPill(status) {
   if (!status || !status.available) {
-    els.modelPill.textContent = 'no model checkpoint yet';
-    els.modelPill.className = 'status-pill missing';
+    els.modelPill.textContent = status?.error ? 'Model unavailable' : 'No model checkpoint';
+    els.modelPill.className = 'status-text missing';
     els.modelPill.title = status?.error || 'Train with scripts/train_synthetic.py';
     return;
   }
-  const shortName = status.checkpoint ? status.checkpoint.split('/').slice(-2, -1)[0] || status.checkpoint : 'model';
-  els.modelPill.textContent = `model ready · ${shortName}`;
-  els.modelPill.className = 'status-pill ready';
-  els.modelPill.title = `${status.checkpoint} · device=${status.device}`;
+  els.modelPill.textContent = 'Model ready';
+  els.modelPill.className = 'status-text ready';
+  els.modelPill.title = `${status.checkpoint || 'model'} · device=${status.device || 'auto'}`;
 }
 
 async function loadHealth() {
@@ -56,12 +95,13 @@ async function loadHealth() {
     const response = await fetch('/api/health', { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'health check failed');
+    state.modelStatus = data.model;
     setModelPill(data.model);
     state.desmosAvailable = Boolean(data.desmos?.available);
   } catch (error) {
     state.desmosAvailable = false;
-    els.modelPill.textContent = 'server offline';
-    els.modelPill.className = 'status-pill missing';
+    els.modelPill.textContent = 'Server offline';
+    els.modelPill.className = 'status-text missing';
     els.modelPill.title = String(error);
   }
   syncDesmosControls();
@@ -70,7 +110,7 @@ async function loadHealth() {
 function closeDesmosPanel() {
   state.plotOpen = false;
   els.desmosPanel.hidden = true;
-  els.plotBtn.textContent = 'Plot in Desmos';
+  els.plotBtn.textContent = 'Open in Desmos';
   els.plotOpen.hidden = true;
   els.desmosFrame.removeAttribute('src');
 }
@@ -82,11 +122,15 @@ function syncDesmosControls() {
   els.plotBtn.disabled = !available;
   if (!available) {
     closeDesmosPanel();
+    els.plotBtn.title = state.result.desmos?.available === false || !state.desmosAvailable
+      ? 'Add DESMOS_API_KEY to .env, then restart "dcomp demo" to enable plotting.'
+      : '';
     els.desmosNote.textContent = state.result.desmos?.available === false || !state.desmosAvailable
       ? 'Add DESMOS_API_KEY to .env, then restart "dcomp demo" to enable plotting.'
-      : 'Uses the same cubic strokes shown in the comparison above.';
+      : 'Uses the same cubic strokes shown in the output panel.';
     return;
   }
+  els.plotBtn.title = '';
   if (!state.plotOpen) {
     const count = state.result.stats?.stroke_count ?? 0;
     els.desmosNote.textContent = `Plot all ${count} predicted cubic curves on an interactive Desmos graph.`;
@@ -105,22 +149,27 @@ function toggleDesmosPanel() {
   els.plotOpen.href = state.result.plot_url;
   els.plotOpen.hidden = false;
   els.desmosPanel.hidden = false;
-  els.plotBtn.textContent = 'Hide Desmos graph';
+  els.plotBtn.textContent = 'Hide Desmos';
   els.desmosNote.textContent = `Plotted ${state.result.stats?.stroke_count ?? 0} cubic curves on Desmos.`;
-  els.desmosPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  els.desmosPanel.scrollIntoView({ block: 'nearest' });
 }
 
 async function loadSamples() {
-  els.sampleStatus.textContent = 'loading…';
+  els.sampleStatus.textContent = 'Loading samples…';
   try {
     const response = await fetch('/api/samples', { cache: 'no-store' });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'could not load samples');
     state.samples = data.samples || [];
-    els.sampleStatus.textContent = state.samples.length ? '' : 'none available';
-    renderSamples();
+    els.sampleStatus.textContent = state.samples.length ? '' : 'No samples available';
+    const ordered = renderSamples();
+    if (!state.autoLoaded && ordered.length && !state.result && !state.busy) {
+      state.autoLoaded = true;
+      const firstChip = els.samples.querySelector('.sample-chip');
+      if (firstChip) chooseSample(ordered[0], firstChip, { auto: true });
+    }
   } catch (error) {
-    els.sampleStatus.textContent = 'unavailable';
+    els.sampleStatus.textContent = 'Samples unavailable';
   }
 }
 
@@ -136,6 +185,7 @@ function renderSamples() {
     button.className = 'sample-chip';
     button.dataset.sampleId = sample.id;
     button.title = `Try ${sample.name}`;
+    button.setAttribute('aria-label', `Try ${sample.name}`);
     const image = document.createElement('img');
     image.src = sample.url;
     image.alt = '';
@@ -146,9 +196,10 @@ function renderSamples() {
     button.addEventListener('click', () => chooseSample(sample, button));
     els.samples.append(button);
   }
+  return ordered;
 }
 
-async function chooseSample(sample, button) {
+async function chooseSample(sample, button, { auto = false } = {}) {
   if (state.busy) return;
   $$('.sample-chip').forEach((chip) => chip.classList.remove('active'));
   button.classList.add('active');
@@ -157,8 +208,9 @@ async function chooseSample(sample, button) {
     if (!response.ok) throw new Error('could not load sample image');
     const blob = await response.blob();
     const typedBlob = blob.type ? blob : new Blob([blob], { type: 'image/png' });
-    await processBlob(typedBlob, sample.name);
+    await processBlob(typedBlob, sample.name, { showInput: !auto });
   } catch (error) {
+    setStep(state.result ? 'curves' : 'upload');
     showError(error.message || String(error));
   }
 }
@@ -181,11 +233,15 @@ function setBusy(busy, detail) {
   els.fileInput.disabled = busy;
 }
 
-async function processBlob(blob, title) {
+async function processBlob(blob, title, { showInput = true } = {}) {
   clearError();
-  setBusy(true, `Reading your image and drawing curves… (${blob.size > 1024 * 1024 ? `${(blob.size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(blob.size / 1024))} KB`})`);
+  state.showInputPreview = showInput;
+  const engine = ENGINES[state.engine] || 'model';
+  const detail = state.detail || 'standard';
+  setStep('lines');
+  setBusy(true, `Reading your image and drawing curves with the ${engineLabel(engine)} engine (${detail})… (${blob.size > 1024 * 1024 ? `${(blob.size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(blob.size / 1024))} KB`})`);
   try {
-    const response = await fetch('/api/process', {
+    const response = await fetch(`/api/process?method=${encodeURIComponent(engine)}&detail=${encodeURIComponent(detail)}`, {
       method: 'POST',
       headers: { 'Content-Type': blob.type || 'application/octet-stream' },
       body: blob,
@@ -195,12 +251,27 @@ async function processBlob(blob, title) {
     state.result = data;
     state.mode = 'model';
     state.title = title || 'Result';
+    state.lastBlob = blob;
+    state.lastTitle = state.title;
     state.desmosAvailable = Boolean(data.desmos?.available);
     closeDesmosPanel();
     renderResult();
     syncDesmosControls();
-    setModelPill({ available: true, checkpoint: data.model?.checkpoint || '', device: data.model?.device || '' });
+    if (data.method === 'model' && data.model) {
+      state.modelStatus = {
+        ...(state.modelStatus || {}),
+        available: true,
+        checkpoint: data.model.checkpoint,
+        device: data.model.device,
+      };
+      setModelPill(state.modelStatus);
+    } else if (state.modelStatus) {
+      setModelPill(state.modelStatus);
+    } else {
+      setModelPill({ available: false });
+    }
   } catch (error) {
+    setStep(state.result ? 'curves' : 'upload');
     showError(error.message || String(error));
   } finally {
     setBusy(false);
@@ -211,15 +282,17 @@ function setComparePosition(value) {
   const clamped = Math.max(0, Math.min(100, Number(value)));
   els.compare.style.setProperty('--pos', `${clamped}%`);
   els.range.value = String(clamped);
+  els.compare.classList.toggle('at-edge', clamped <= 0 || clamped >= 100);
 }
 
 function updateAfterMode() {
   if (!state.result) return;
   const isModel = state.mode === 'model';
   els.afterImg.src = isModel ? state.result.after : state.result.target;
-  els.afterImg.alt = isModel ? 'Model line-art result' : 'Extracted line map';
-  els.afterTag.textContent = isModel ? 'After · model' : 'After · lines';
-  $$('.segmented button').forEach((button) => {
+  const engine = engineLabel(state.result?.method);
+  els.afterImg.alt = isModel ? `${engine} curve render` : 'Extracted line map';
+  els.afterTag.textContent = isModel ? `Curves · ${engine}` : 'Lines';
+  $$('[data-mode]').forEach((button) => {
     button.classList.toggle('active', button.dataset.mode === state.mode);
   });
 }
@@ -233,43 +306,49 @@ function renderResult() {
   const result = state.result;
   if (!result) return;
   els.resultTitle.textContent = state.title;
-  els.compare.style.aspectRatio = `${result.width} / ${result.height}`;
-  els.beforeImg.src = result.original;
-  els.beforeImg.alt = 'Original image';
-  updateAfterMode();
-  setComparePosition(50);
-  const stats = result.stats || {};
-  const rawCount = Number(stats.candidate_strokes);
-  const keptCount = Number(stats.stroke_count);
-  const maxCount = Number(stats.max_strokes);
-  const curveNote =
-    maxCount > 0 && keptCount >= maxCount && rawCount > keptCount
-      ? `${rawCount} raw · capped at ${maxCount} for Desmos`
-      : rawCount > keptCount
-        ? `${rawCount} raw · ${rawCount - keptCount} joined/removed`
-        : `${stats.candidate_strokes ?? '—'} raw candidates`;
-  const tiles = [
-    ['Curves', String(stats.stroke_count ?? '—'), curveNote],
-    ['Patches', String(stats.patch_count ?? '—'), '64×64 tiles'],
-    ['Time', formatMs(stats.processing_ms), `inference ${formatMs(stats.inference_ms)}`],
-    ['Line match', stats.f1_at_2px != null ? `${Math.round(stats.f1_at_2px * 100)}%` : '—', 'F1 @ 2px vs lines'],
-    ['Chamfer', stats.chamfer_distance_px != null ? `${Number(stats.chamfer_distance_px).toFixed(2)}px` : '—', 'to extracted lines'],
-  ];
-  els.stats.innerHTML = '';
-  for (const [label, value, note] of tiles) {
-    const card = document.createElement('div');
-    card.className = 'stat';
-    const labelEl = document.createElement('span');
-    labelEl.textContent = label;
-    const valueEl = document.createElement('strong');
-    valueEl.textContent = value;
-    const noteEl = document.createElement('small');
-    noteEl.textContent = note;
-    card.append(labelEl, valueEl, noteEl);
-    els.stats.append(card);
+
+  if (state.showInputPreview) {
+    els.inputPreview.src = result.original;
+    els.inputPreview.alt = `${state.title} input preview`;
+    els.inputPreview.hidden = false;
+    els.dropEmpty.hidden = true;
+    els.dropzone.classList.add('has-image');
+  } else {
+    els.inputPreview.removeAttribute('src');
+    els.inputPreview.hidden = true;
+    els.dropEmpty.hidden = false;
+    els.dropzone.classList.remove('has-image');
   }
+
+  els.beforeImg.src = result.original;
+  els.beforeImg.alt = `${state.title} original`;
+  els.compare.classList.remove('is-empty');
+  updateAfterMode();
+  setComparePosition(0);
+
+  const stats = result.stats || {};
+  const keptCount = Number(stats.stroke_count);
+  const rawCount = Number(stats.candidate_strokes);
+  const method = engineLabel(result.method);
+  const detail = result.detail || 'standard';
+  const f1 = stats.f1_at_2px != null
+    ? `${Math.round(stats.f1_at_2px * 100)}%`
+    : '—';
+  const chamfer = stats.chamfer_distance_px != null
+    ? `${Number(stats.chamfer_distance_px).toFixed(2)}px`
+    : '—';
+  const pieces = [
+    `${Number.isFinite(keptCount) ? keptCount : '—'} curves`,
+    formatMs(stats.processing_ms),
+    `chamfer ${chamfer}`,
+  ];
+  els.stats.textContent = pieces.join(' · ');
+  els.stats.title = `${rawCount} raw candidates · line match ${f1} · ${method} · ${detail}`;
+  els.ultraNote.hidden = detail !== 'ultra';
+  els.copyExpressions.disabled = !(Array.isArray(result.expressions) && result.expressions.length);
+  els.copyExpressions.textContent = 'Copy expressions';
   els.viewer.hidden = false;
-  els.viewer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setStep('curves');
 }
 
 function resetView() {
@@ -277,11 +356,31 @@ function resetView() {
   state.result = null;
   state.mode = 'model';
   state.title = 'Result';
-  els.viewer.hidden = true;
+  state.lastBlob = null;
+  state.lastTitle = '';
+  state.showInputPreview = true;
   els.fileInput.value = '';
-  clearError();
+  els.dropzone.classList.remove('has-image');
+  els.dropEmpty.hidden = false;
+  els.inputPreview.hidden = true;
+  els.inputPreview.removeAttribute('src');
+  els.beforeImg.removeAttribute('src');
+  els.afterImg.removeAttribute('src');
+  els.afterTag.textContent = 'Curves';
+  els.compare.classList.add('is-empty');
+  els.compare.classList.remove('at-edge');
+  els.stats.textContent = '';
+  els.stats.removeAttribute('title');
+  els.ultraNote.hidden = true;
+  els.copyExpressions.disabled = true;
+  els.copyExpressions.textContent = 'Copy expressions';
+  $$('[data-mode]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.mode === 'model');
+  });
   $$('.sample-chip').forEach((chip) => chip.classList.remove('active'));
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  setComparePosition(0);
+  setStep('upload');
+  clearError();
 }
 
 function downloadBlob(blob, filename) {
@@ -314,6 +413,54 @@ function downloadStrokes() {
   if (!state.result) return;
   const blob = new Blob([JSON.stringify(state.result.strokes, null, 2) + '\n'], { type: 'application/json' });
   downloadBlob(blob, `${safeName(state.title)}-strokes.json`);
+}
+
+function copyWithFallback(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.append(area);
+  area.select();
+  const copied = document.execCommand('copy');
+  area.remove();
+  if (!copied) throw new Error('Clipboard copy failed.');
+}
+
+async function copyExpressions() {
+  if (!state.result) return;
+  const expressions = Array.isArray(state.result.expressions) ? state.result.expressions : [];
+  if (!expressions.length) {
+    showError('No expressions available to copy.');
+    return;
+  }
+  try {
+    const text = expressions.join('\n');
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else copyWithFallback(text);
+    els.copyExpressions.textContent = 'Copied';
+    window.clearTimeout(state.copyTimer);
+    state.copyTimer = window.setTimeout(() => {
+      els.copyExpressions.textContent = 'Copy expressions';
+    }, 1500);
+  } catch (error) {
+    try {
+      copyWithFallback(expressions.join('\n'));
+      els.copyExpressions.textContent = 'Copied';
+      window.clearTimeout(state.copyTimer);
+      state.copyTimer = window.setTimeout(() => {
+        els.copyExpressions.textContent = 'Copy expressions';
+      }, 1500);
+    } catch (fallbackError) {
+      showError(fallbackError.message || 'Could not copy expressions.');
+    }
+  }
+}
+
+function reprocessCurrent() {
+  if (!state.lastBlob || state.busy) return;
+  processBlob(state.lastBlob, state.lastTitle, { showInput: state.showInputPreview });
 }
 
 // Events
@@ -360,19 +507,41 @@ window.addEventListener('drop', (event) => event.preventDefault());
 
 els.range.addEventListener('input', (event) => setComparePosition(event.target.value));
 
-$$('.segmented button').forEach((button) => {
+$$('[data-mode]').forEach((button) => {
   button.addEventListener('click', () => {
     state.mode = button.dataset.mode;
     updateAfterMode();
   });
 });
 
+$$('[data-engine]').forEach((button) => {
+  button.addEventListener('click', () => {
+    state.engine = button.dataset.engine;
+    $$('[data-engine]').forEach((other) => {
+      other.classList.toggle('active', other === button);
+    });
+    reprocessCurrent();
+  });
+});
+
+$$('[data-detail]').forEach((button) => {
+  button.addEventListener('click', () => {
+    state.detail = button.dataset.detail;
+    $$('[data-detail]').forEach((other) => {
+      other.classList.toggle('active', other === button);
+    });
+    reprocessCurrent();
+  });
+});
+
 els.downloadPng.addEventListener('click', downloadCurrentPng);
 els.downloadJson.addEventListener('click', downloadStrokes);
 els.resetBtn.addEventListener('click', resetView);
+els.copyExpressions.addEventListener('click', copyExpressions);
 els.plotBtn.addEventListener('click', toggleDesmosPanel);
 
 // Boot
+setStep('upload');
+setComparePosition(0);
 loadHealth();
 loadSamples();
-setComparePosition(50);

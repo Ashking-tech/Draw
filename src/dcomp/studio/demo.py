@@ -18,11 +18,44 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
+import cv2
 from PIL import Image, ImageOps
 
 from dcomp import __version__
 
 _MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+_DETAIL_PRESETS: dict[str, dict[str, Any]] = {
+    "standard": {
+        "max_strokes": 200,
+        "max_side": 512,
+        "line_threshold": 0.35,
+        "tolerance_px": 1.5,
+        "min_component_px": 12,
+        "min_stroke_length_px": 4.0,
+        "smooth_sigma_px": 1.0,
+        "resample_step_px": 1.5,
+    },
+    "detailed": {
+        "max_strokes": 500,
+        "max_side": 768,
+        "line_threshold": 0.30,
+        "tolerance_px": 1.2,
+        "min_component_px": 6,
+        "min_stroke_length_px": 2.5,
+        "smooth_sigma_px": 0.7,
+        "resample_step_px": 1.2,
+    },
+    "ultra": {
+        "max_strokes": 800,
+        "max_side": 1024,
+        "line_threshold": 0.25,
+        "tolerance_px": 1.0,
+        "min_component_px": 4,
+        "min_stroke_length_px": 2.0,
+        "smooth_sigma_px": 0.5,
+        "resample_step_px": 1.0,
+    },
+}
 _MIME_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -213,7 +246,9 @@ class DemoState:
         data: bytes,
         *,
         threshold: float = 0.5,
-        max_strokes: int = 200,
+        max_strokes: int | None = None,
+        method: str = "model",
+        detail: str = "standard",
     ) -> dict[str, Any]:
         if not data:
             raise ValueError("empty image upload")
@@ -221,74 +256,162 @@ class DemoState:
             raise ValueError("image is too large (max 15 MB)")
         if not 0.0 <= threshold <= 1.0:
             raise ValueError("threshold must be in [0, 1]")
+        method = str(method).strip().lower()
+        if method not in ("model", "classical", "hybrid"):
+            raise ValueError("method must be one of: model, classical, hybrid")
+        detail = str(detail).strip().lower()
+        if detail not in _DETAIL_PRESETS:
+            raise ValueError("detail must be one of: standard, detailed, ultra")
+        preset = _DETAIL_PRESETS[detail]
+        if max_strokes is None:
+            max_strokes = int(preset["max_strokes"])
         if max_strokes < 1:
             raise ValueError("max_strokes must be >= 1")
         started = time.perf_counter()
         with self._lock:
-            try:
-                model = self._get_model()
-            except Exception as exc:
-                self._model_error = f"{type(exc).__name__}: {exc}"
-                raise
-            image = _open_uploaded_image(data, max_side=self.max_side)
+            model = None
+            if method == "model":
+                try:
+                    model = self._get_model()
+                except Exception as exc:
+                    self._model_error = f"{type(exc).__name__}: {exc}"
+                    raise
+            effective_side = max(int(self.max_side), int(preset["max_side"]))
+            image = _open_uploaded_image(data, max_side=effective_side)
             rgb = np.asarray(image, dtype=np.uint8)
             from dcomp.evaluate.stroke_metrics import score_rendered_mask
-            from dcomp.ml.inference import vectorize_line_map
-            from dcomp.render.strokes import rasterize_stroke_document
+            from dcomp.fit.cubic import sample_cubic_curve
             from dcomp.trace.xdog import extract_xdog_line_map
 
             line_map = extract_xdog_line_map(rgb)
-            result = vectorize_line_map(
-                model,
-                line_map,
-                threshold=threshold,
-                max_strokes=max_strokes,
-                device=self.device,
-            )
+            inference_start = time.perf_counter()
+            patch_count = 0
+            candidate_strokes = 0
+            if method == "model":
+                from dcomp.ml.inference import vectorize_line_map
+
+                result = vectorize_line_map(
+                    model,
+                    line_map,
+                    threshold=threshold,
+                    max_strokes=max_strokes,
+                    device=self.device,
+                )
+                document = result.document
+                patch_count = result.patch_count
+                candidate_strokes = result.candidate_strokes
+                model_device = str(next(model.parameters()).device)
+            elif method == "classical":
+                from dcomp.fit.classical import (
+                    ClassicalBaselineConfig,
+                    vectorize_classical_line_map,
+                )
+
+                full = vectorize_classical_line_map(
+                    line_map,
+                    config=ClassicalBaselineConfig(
+                        line_threshold=float(preset["line_threshold"]),
+                        tolerance_px=float(preset["tolerance_px"]),
+                        min_component_px=int(preset["min_component_px"]),
+                        min_stroke_length_px=float(preset["min_stroke_length_px"]),
+                        smooth_sigma_px=float(preset["smooth_sigma_px"]),
+                        resample_step_px=float(preset["resample_step_px"]),
+                        max_strokes=None,
+                    ),
+                )
+                candidate_strokes = len(full.strokes)
+                document = (
+                    full
+                    if len(full.strokes) <= max_strokes
+                    else type(full)(
+                        image_width=full.image_width,
+                        image_height=full.image_height,
+                        strokes=full.strokes[:max_strokes],
+                    )
+                )
+                model_device = "cpu"
+            else:
+                from dcomp.ml.hybrid import HybridConfig, vectorize_hybrid_line_map
+
+                document = vectorize_hybrid_line_map(
+                    line_map,
+                    config=HybridConfig(
+                        line_threshold=float(preset["line_threshold"]),
+                        tolerance_px=float(preset["tolerance_px"]),
+                        min_component_px=int(preset["min_component_px"]),
+                        min_stroke_length_px=float(preset["min_stroke_length_px"]),
+                        smooth_sigma_px=float(preset["smooth_sigma_px"]),
+                        resample_step_px=float(preset["resample_step_px"]),
+                        max_strokes=max_strokes,
+                        device=self.device,
+                    ),
+                )
+                candidate_strokes = len(document.strokes)
+                model_device = "cpu"
+            inference_ms = (time.perf_counter() - inference_start) * 1000.0
             height, width = line_map.shape
-            coverage = rasterize_stroke_document(
-                result.document,
-                height=height,
-                width=width,
-                stroke_width=1.6,
-            )
+            render_start = time.perf_counter()
+            preview = np.zeros((height, width), dtype=np.uint8)
+            for stroke in document.strokes:
+                curve = sample_cubic_curve(
+                    np.asarray(stroke.points, dtype=np.float64), samples=24
+                )
+                pts = np.round(curve).astype(np.int32).reshape(-1, 1, 2)
+                cv2.polylines(
+                    preview,
+                    [pts],
+                    False,
+                    255,
+                    thickness=2,
+                    lineType=cv2.LINE_AA,
+                )
+            render_ms = (time.perf_counter() - render_start) * 1000.0
             target_mask = line_map >= 0.25
-            pred_mask = coverage >= 0.25
+            pred_mask = preview >= 64
             score = score_rendered_mask(
                 pred_mask,
                 target_mask,
-                stroke_count=len(result.document.strokes),
-                render_ms=result.inference_ms,
+                stroke_count=len(document.strokes),
+                render_ms=render_ms,
             )
             target_gray = ((1.0 - line_map) * 255.0).clip(0, 255).astype(np.uint8)
-            after_gray = ((1.0 - coverage) * 255.0).clip(0, 255).astype(np.uint8)
+            after_gray = (255 - preview).astype(np.uint8)
             target_image = Image.fromarray(np.repeat(target_gray[..., None], 3, axis=2))
             after_image = Image.fromarray(np.repeat(after_gray[..., None], 3, axis=2))
-            plot_id = self._store_plot(result.document)
+            from dcomp.emit.strokes import emit_stroke_document
+
+            expressions = [
+                expression.latex
+                for expression in emit_stroke_document(document, precision=3).expressions
+            ]
+            plot_id = self._store_plot(document)
             payload = {
                 "version": __version__,
+                "method": method,
+                "detail": detail,
                 "width": width,
                 "height": height,
                 "original": _data_uri(image),
                 "target": _data_uri(target_image),
                 "after": _data_uri(after_image),
-                "strokes": result.document.to_json_dict(),
+                "expressions": expressions,
+                "strokes": document.to_json_dict(),
                 "plot_id": plot_id,
                 "plot_url": f"/plot?id={plot_id}",
                 "stats": {
-                    "stroke_count": len(result.document.strokes),
-                    "candidate_strokes": result.candidate_strokes,
+                    "stroke_count": len(document.strokes),
+                    "candidate_strokes": candidate_strokes,
                     "max_strokes": max_strokes,
-                    "patch_count": result.patch_count,
+                    "patch_count": patch_count,
                     "processing_ms": round((time.perf_counter() - started) * 1000.0, 1),
-                    "inference_ms": round(result.inference_ms, 1),
+                    "inference_ms": round(inference_ms, 1),
                     "threshold": threshold,
                     "f1_at_2px": round(score.f1_at_2px, 4),
                     "chamfer_distance_px": round(score.chamfer_distance_px, 3),
                 },
                 "model": {
                     "checkpoint": self.model_status()["checkpoint"],
-                    "device": str(next(model.parameters()).device),
+                    "device": model_device,
                 },
                 "desmos": self.desmos_status(),
             }
@@ -359,6 +482,11 @@ class DemoHandler(BaseHTTPRequestHandler):
                 self._static(self._ui_file("demo.css"), "text/css; charset=utf-8")
             elif parsed.path == "/demo.js":
                 self._static(self._ui_file("demo.js"), "application/javascript; charset=utf-8")
+            elif parsed.path == "/assets/fonts/inter.woff2":
+                font_path = self.server.state.project_root / "assets" / "fonts" / "inter.woff2"
+                if not font_path.is_file():
+                    font_path = Path(__file__).resolve().parents[3] / "assets" / "fonts" / "inter.woff2"
+                self._static(font_path, "font/woff2")
             elif parsed.path == "/api/health":
                 self._json(
                     {
@@ -416,8 +544,13 @@ class DemoHandler(BaseHTTPRequestHandler):
             self._error("image is too large (max 15 MB)", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             return
         data = self.rfile.read(length)
+        query = parse_qs(parsed.query)
+        method = (query.get("method") or ["model"])[0]
+        detail = (query.get("detail") or ["standard"])[0]
         try:
-            payload = self.server.state.process_image(data)
+            payload = self.server.state.process_image(
+                data, method=method, detail=detail
+            )
         except (ValueError, OSError) as exc:
             self._error(str(exc), HTTPStatus.BAD_REQUEST)
         except RuntimeError as exc:

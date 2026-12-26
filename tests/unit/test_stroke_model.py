@@ -37,6 +37,86 @@ def test_default_model_shape_param_count_and_parameter_budget() -> None:
     assert cfg.patch_size == 64
 
 
+def test_v2_architecture_forward_and_parameter_budget() -> None:
+    cfg = StrokeModelConfig(
+        architecture="v2",
+        d_model=64,
+        n_heads=4,
+        n_layers=2,
+        dim_feedforward=128,
+    )
+    model = StrokePredictor(cfg)
+    assert model.grid_size == 16
+    assert 300_000 <= model.parameter_count() <= 5_000_000
+    model.eval()
+    with torch.no_grad():
+        out = model(torch.rand(2, 1, 64, 64))
+    assert out["points"].shape == (2, 10, 4, 2)
+    assert out["exist_logits"].shape == (2, 10)
+    assert torch.isfinite(out["points"]).all()
+    with pytest.raises(ValueError, match="architecture"):
+        StrokeModelConfig(architecture="v3")
+    with pytest.raises(ValueError, match="divisible by 4"):
+        StrokeModelConfig(architecture="v2", patch_size=30)
+
+
+def test_matching_loss_curve_samples_perfect() -> None:
+    points = torch.rand(1, 10, 4, 2, requires_grad=True)
+    target = torch.zeros_like(points)
+    with torch.no_grad():
+        target[0, :2] = points[0, :2]
+    valid = torch.zeros(1, 10, dtype=torch.bool)
+    valid[0, :2] = True
+    logits = torch.full((1, 10), -10.0)
+    logits[0, :2] = 10.0
+    weights = StrokeLossWeights(curve_samples=12)
+    loss = stroke_matching_loss(points, logits, target, valid, weights=weights)
+    assert loss["coordinate_l1"].detach().item() < 1e-6
+    with pytest.raises(ValueError, match="curve_samples"):
+        stroke_matching_loss(
+            points, logits, target, valid, weights=StrokeLossWeights(curve_samples=1)
+        )
+
+
+def test_augment_batch_flips_inputs_and_targets() -> None:
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location(
+        "train_synthetic_aug_test", root / "scripts" / "train_synthetic.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+
+    torch.manual_seed(0)
+    line_map = torch.zeros(64, 1, 64, 64)
+    line_map[:, 0, 10, 20] = 1.0
+    strokes = torch.zeros(64, 10, 4, 2)
+    strokes[:, :, :, 0] = 0.25
+    strokes[:, :, :, 1] = 0.75
+    batch = {
+        "line_map": line_map,
+        "strokes": strokes,
+        "valid": torch.ones(64, 10, dtype=torch.bool),
+    }
+    out = module.augment_batch(batch)
+    # Every original marker must end up at a corner-complement position; targets
+    # must be flipped consistently with the input.
+    for i in range(64):
+        x = int(out["line_map"][i, 0].argmax() % 64)
+        y = int(out["line_map"][i, 0].argmax() // 64)
+        assert x in (20, 43)
+        assert y in (10, 53)
+        expected_x = 0.25 if x == 20 else 0.75
+        expected_y = 0.75 if y == 10 else 0.25
+        assert float(out["strokes"][i, 0, 0, 0]) == pytest.approx(expected_x)
+        assert float(out["strokes"][i, 0, 0, 1]) == pytest.approx(expected_y)
+
+
 def test_matching_loss_perfect_and_reversed_orientation() -> None:
     points = torch.rand(1, 10, 4, 2, requires_grad=True)
     target = torch.zeros_like(points)

@@ -136,6 +136,46 @@ visual error with fewer strokes.
       anime frames have ink almost everywhere. Patch labels are dense (mean
       8.9–9.1 of 10 slots active) and are for fine-tuning; train/val only.
 
+13. **Research pivot: refinement / hybrid after pure patch-model plateau**
+    - The v2 architecture (`~7.0M` params, stride-4 encoder, 6-layer
+      transformer, sampled-curve loss, flip augmentation, dropout) was trained
+      on synthetic patches and fine-tuned on real patches as `anime_v3`.
+    - Validation diagnostics showed `anime_v3` is worse than `anime_v2`:
+      at cap 100, `anime_v3` keeps only ~64 curves (F1@2 ~0.563, Chamfer
+      ~2.61 px) while `anime_v2` keeps ~88–91 curves (F1@2 ~0.600–0.605,
+      Chamfer ~2.40 px). Lowering the existence threshold to 0.35 barely
+      changed it (~65 curves), and raw candidate counts are similar (~170);
+      merge collapses more v3 strokes as redundant/overlapping.
+    - Best learned checkpoint remains `checkpoints/real/anime_v2/model.pt`.
+      Stop scaling the pure patch-regression setup; do not train v3 further.
+    - Literature review points to the missing stage: **post-prediction curve
+      refinement against the raster line map**, plus hybrid fallback.
+      - *Deep Vectorization of Technical Drawings* (Egiazarian et al., 2020):
+        patches + transformer + optimization refinement; ablation NN alone
+        IoU 65 vs NN + refinement IoU 91 on ABC.
+        https://arxiv.org/abs/2003.05471
+      - *End-to-End Line Drawing Vectorization* (AAAI 2022): autoregressive
+        Bézier prediction with global context.
+        https://cdn.aaai.org/ojs/20379/20379-13-24392-1-2-20220628.pdf
+      - *Im2Vec / DiffVG*: differentiable rendering gives visual supervision
+        for vector curves. https://geometry.cs.ucl.ac.uk/projects/2021/im2vec/
+      - *SketchForge* (2026): training-free test-time optimization of Bézier
+        curves. https://arxiv.org/abs/2611.00253
+      - *2D Gaussian Splatting for Bézier Spline Line Art Vectorization*
+        (2026): differentiable line-art vectorization direction.
+        https://igl.ethz.ch/projects/2DGS-vectorization/Paper.pdf
+    - **Next implementation step:** add a refinement stage after model
+      prediction using the existing pure-PyTorch differentiable rasterizer
+      (`src/dcomp/render/diffrender.py`): optimize predicted cubic control
+      points against the XDoG line map (visual/raster loss + smoothness /
+      overlap regularization), then merge/export. Evaluate on validation only
+      first; do not touch the frozen test set until validation improves.
+    - **Fallback if refinement is insufficient:** hybrid pipeline — classical
+      fitter generates strong candidate curves, learned model scores/merges/
+      prunes them down to fewer strokes. Classical baseline is already much
+      stronger visually (validation cap 100: F1@2 ~0.790, Chamfer ~1.63 px;
+      frozen test: F1@2 0.909, Chamfer 0.80 px).
+
 ## Implementation status
 
 - [x] Decisions recorded (`goal.md`)
@@ -192,6 +232,32 @@ visual error with fewer strokes.
       / 2.45 px; `anime_v2` 93.2 / 0.601 / 2.37 px. Fine-tuning helps but is
       still far below baseline. Remaining: tune on validation, improve model/
       labels or training, error-vs-stroke plot, wire chosen checkpoint to demo
+      - Validation diagnostics (`scripts/diagnose_anime.py`, 150 val images,
+        hashes verified) measured the patch-label oracle ceiling and equal
+        curve caps: at cap 100 classical F1@2 0.790 / Chamfer 1.63 px;
+        oracle labels 0.760 / 1.79 px (saturates ~96 curves, 0.769 / 1.70 px);
+        `anime_v2` 0.600 / 2.43 px (saturates ~91 curves, 0.605 / 2.40 px).
+        At 50–100 curves the learned model, not the patch/merge ceiling, is
+        the main bottleneck; at 200 curves the ≤10-stroke patch label cap
+        prevents matching classical quality.
+      - v2 architecture trained: synthetic milestones 1/3/scaled and real
+        fine-tune `checkpoints/real/anime_v3/model.pt` (val coord L1 0.1126,
+        exist acc 0.954, matched 8.96/patch; 427.6 s). Validation quick
+        diagnostics: `anime_v3` cap 50 F1@2 0.541 / Chamfer 2.84 px, cap
+        100/150 0.563 / 2.61 px (only 63.7 curves); threshold 0.35 gives
+        65.0 curves, 0.566 / 2.54 px. Worse than `anime_v2` overall; best
+        learned checkpoint remains `checkpoints/real/anime_v2/model.pt`.
+      - Pivoted to post-prediction curve refinement / hybrid (see decision
+        13). Implemented `src/dcomp/ml/refine.py` + local-window batched
+        rasterizer `render_stroke_windows` in `diffrender.py`; refinement is
+        training-free, optimizes predicted cubics against blurred XDoG line map
+        within a band, then re-merges. Validation (150 images, val only; frozen
+        test untouched): `anime_v2` cap 100 F1@2 0.6001→0.6749, Chamfer
+        2.427→2.100 px, strokes 88.0→78.8, precision@2 0.818→0.885,
+        recall@2 0.479→0.550; cap 50 F1@2 0.5217→0.6120, Chamfer
+        3.228→2.694 px. Pipeline ~1.05 s/image (refinement ~0.95 s); classical
+        cap 100 remains stronger (F1@2 0.790 / Chamfer 1.625). Next: tune
+        refinement or hybrid classical candidates + learned pruning.
 - [ ] Phase 5: clean demo, README/report with failure cases
 
 ## Measured Desmos curve budget (Phase 1)
@@ -263,3 +329,23 @@ Working target for the first end-to-end demo: keep a single graph under about
 # tests
 .venv/bin/pytest -q
 ```
+
+## Next thread handoff
+
+- Read this file and `logs/2026-12-26-v2-v3-diagnostics-and-research.md`.
+- Best learned checkpoint: `checkpoints/real/anime_v2/model.pt` (gitignored).
+- Demo with best learned model:
+  ```bash
+  .venv/bin/dcomp demo --checkpoint checkpoints/real/anime_v2/model.pt --device cuda
+  ```
+- Do **not** train `anime_v3` further; it lost to `anime_v2` on validation.
+- Do **not** tune on or run the frozen test set until validation improves.
+- Post-prediction refinement implemented and validated (`src/dcomp/ml/refine.py`,
+  `scripts/diagnose_anime.py --refine`); validation cap 100: F1@2 0.6749,
+  Chamfer 2.100 px (from 0.6001 / 2.427). Frozen test still untouched. Next:
+  tune refinement (recall 0.55 vs classical 0.67) or implement hybrid
+  classical candidates + learned pruning/merging.
+- Working tree may contain uncommitted v2/diagnostics changes
+  (`scripts/diagnose_anime.py`, `scripts/train_synthetic.py`,
+  `scripts/prepare_anime_dataset.py`, `src/dcomp/ml/...`,
+  `tests/unit/test_stroke_model.py`); inspect/commit before starting.

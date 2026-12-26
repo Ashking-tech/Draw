@@ -225,6 +225,79 @@ def render_strokes(
     )
 
 
+def render_stroke_windows(
+    segments: torch.Tensor,
+    *,
+    height: int,
+    width: int,
+    origins: torch.Tensor,
+    window_size: int,
+    stroke_width: float = 2.0,
+    samples_per_segment: int = 16,
+) -> torch.Tensor:
+    """Rasterize each cubic into its own local pixel window.
+
+    Args:
+        segments: ``(N, 4, 2)`` normalized global coordinates, same convention
+            as :func:`render_strokes`.
+        height, width: full image dimensions in pixels.
+        origins: integer ``(N, 2)`` top-left pixel of each stroke's window.
+        window_size: square window side length in pixels.
+
+    Returns:
+        ``(N, window_size, window_size)`` coverage, with pixels outside the
+        image masked to zero.  Each stroke is rendered independently so this is
+        vectorized and cheap for local post-prediction refinement.
+    """
+    if segments.ndim != 3 or segments.shape[1:] != (4, 2):
+        raise ValueError(f"segments must have shape (N, 4, 2), got {tuple(segments.shape)}")
+    if window_size < 1:
+        raise ValueError("window_size must be >= 1")
+    n = segments.shape[0]
+    dtype = segments.dtype
+    device = segments.device
+    s = int(window_size)
+    if n == 0:
+        return torch.zeros((0, s, s), dtype=dtype, device=device)
+    origins_t = torch.as_tensor(origins, dtype=dtype, device=device)
+    if origins_t.shape != (n, 2):
+        raise ValueError(f"origins must have shape ({n}, 2), got {tuple(origins_t.shape)}")
+    scale = torch.tensor(
+        [float(max(width - 1, 1)), float(max(height - 1, 1))],
+        dtype=dtype,
+        device=device,
+    )
+    pts = sample_cubic(segments, samples_per_segment) * scale  # (N, T, 2) pixels
+    axis = torch.arange(s, dtype=dtype, device=device)
+    gx = origins_t[:, 0].view(n, 1, 1) + axis.view(1, 1, s)  # (N, 1, S)
+    gy = origins_t[:, 1].view(n, 1, 1) + axis.view(1, s, 1)  # (N, S, 1)
+    min_d2 = None
+    for idx in range(samples_per_segment - 1):
+        a = pts[:, idx]
+        ab = pts[:, idx + 1] - a
+        ax = a[:, 0].view(n, 1, 1)
+        ay = a[:, 1].view(n, 1, 1)
+        abx = ab[:, 0].view(n, 1, 1)
+        aby = ab[:, 1].view(n, 1, 1)
+        denom = (abx * abx + aby * aby).clamp_min(_EPS)
+        dx = gx - ax
+        dy = gy - ay
+        t = ((dx * abx + dy * aby) / denom).clamp(0.0, 1.0)
+        d2 = (dx - t * abx) ** 2 + (dy - t * aby) ** 2
+        min_d2 = d2 if min_d2 is None else torch.minimum(min_d2, d2)
+    dist = torch.sqrt(min_d2.clamp_min(1e-12))
+    radius = float(stroke_width) * 0.5
+    coverage = ((radius + 0.5) - dist).clamp(0.0, 1.0)
+    coverage = coverage * coverage * (3.0 - 2.0 * coverage)
+    in_bounds = (
+        (gx >= 0.0)
+        & (gx <= float(width - 1))
+        & (gy >= 0.0)
+        & (gy <= float(height - 1))
+    )
+    return coverage * in_bounds.to(dtype)
+
+
 def coverage_to_rgb(
     coverage: torch.Tensor,
     *,

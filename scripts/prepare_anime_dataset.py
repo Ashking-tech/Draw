@@ -31,9 +31,8 @@ from dcomp.fit.classical import (
     ClassicalBaselineConfig,
     vectorize_classical_line_map,
 )
-from dcomp.fit.cubic import sample_cubic_curve
-from dcomp.ir.strokes import StrokeDocument
 from dcomp.ml.data.patches import MAX_STROKES, PATCH_SIZE, PATCH_STRIDE, tile_origins
+from dcomp.ml.data.real_patches import extract_patch_strokes
 from dcomp.preprocess.resize import preprocess_image
 from dcomp.trace.xdog import extract_xdog_line_map
 
@@ -178,48 +177,6 @@ def choose_split_images(
             "test": test_show_names,
         },
     )
-
-
-def extract_patch_strokes(
-    document: StrokeDocument,
-    origin_x: int,
-    origin_y: int,
-    *,
-    patch_size: int = PATCH_SIZE,
-    max_strokes: int = MAX_STROKES,
-    min_clipped_length_px: float = 2.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return (strokes[MAX_STROKES,4,2], valid[MAX_STROKES]) for one patch."""
-    scale = float(patch_size - 1)
-    patch_max_x = float(origin_x) + scale
-    patch_max_y = float(origin_y) + scale
-    ranked: list[tuple[float, float, float, np.ndarray]] = []
-    for stroke in document.strokes:
-        points = np.asarray(stroke.points, dtype=np.float64)
-        sampled = sample_cubic_curve(points, samples=24)
-        inside = (
-            (sampled[:, 0] >= origin_x - 1.0)
-            & (sampled[:, 0] <= patch_max_x + 1.0)
-            & (sampled[:, 1] >= origin_y - 1.0)
-            & (sampled[:, 1] <= patch_max_y + 1.0)
-        )
-        if not bool(inside.any()):
-            continue
-        normalized = points - np.array([float(origin_x), float(origin_y)], dtype=np.float64)
-        clipped = np.clip(normalized / scale, 0.0, 1.0)
-        clipped_px = sample_cubic_curve(clipped, samples=20) * scale
-        diffs = np.diff(clipped_px, axis=0)
-        length = float(np.sqrt((diffs**2).sum(axis=1)).sum())
-        if length < min_clipped_length_px:
-            continue
-        ranked.append((length, float(clipped[0, 1]), float(clipped[0, 0]), clipped))
-    ranked.sort(key=lambda item: (-item[0], item[1], item[2]))
-    strokes = np.zeros((max_strokes, 4, 2), dtype=np.float32)
-    valid = np.zeros((max_strokes,), dtype=bool)
-    for index, item in enumerate(ranked[:max_strokes]):
-        strokes[index] = item[3].astype(np.float32)
-        valid[index] = True
-    return strokes, valid
 
 
 def _process_image(task: tuple[str, str, PrepConfig]) -> dict[str, Any]:

@@ -79,6 +79,24 @@ def parse_args() -> argparse.Namespace:
         default=0,
         help="Real mode: cap loaded validation patches (0 = all).",
     )
+    parser.add_argument(
+        "--architecture",
+        choices=("v1", "v2"),
+        default="v1",
+        help="Model architecture: v1 (existing 3.1M) or v2 (higher-resolution ~7M).",
+    )
+    parser.add_argument("--dropout", type=float, default=0.0)
+    parser.add_argument(
+        "--curve-samples",
+        type=int,
+        default=0,
+        help="0 = match control points; >=2 = match sampled points along each cubic.",
+    )
+    parser.add_argument(
+        "--augment",
+        action="store_true",
+        help="Random horizontal/vertical flips per patch during training.",
+    )
     parser.add_argument("--pos-weight", type=float, default=1.0)
     parser.add_argument("--existence-weight", type=float, default=1.0)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
@@ -113,6 +131,25 @@ def pool_to_device(
     strokes = torch.from_numpy(pool["strokes"][indices]).to(device)
     valid = torch.from_numpy(pool["valid"][indices]).to(device)
     return {"line_map": line_map, "strokes": strokes, "valid": valid}
+
+
+def augment_batch(batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Apply independent random horizontal/vertical flips to patches and targets."""
+    line_map = batch["line_map"]
+    strokes = batch["strokes"]
+    batch_size = line_map.shape[0]
+    device = line_map.device
+    flip_x = torch.rand(batch_size, device=device) < 0.5
+    if bool(flip_x.any()):
+        idx = flip_x.nonzero(as_tuple=False).squeeze(1)
+        line_map[idx] = torch.flip(line_map[idx], dims=[-1])
+        strokes[idx, :, :, 0] = 1.0 - strokes[idx, :, :, 0]
+    flip_y = torch.rand(batch_size, device=device) < 0.5
+    if bool(flip_y.any()):
+        idx = flip_y.nonzero(as_tuple=False).squeeze(1)
+        line_map[idx] = torch.flip(line_map[idx], dims=[-2])
+        strokes[idx, :, :, 1] = 1.0 - strokes[idx, :, :, 1]
+    return batch
 
 
 def evaluate(
@@ -212,6 +249,10 @@ def main() -> None:
         raise ValueError("patch caps must be >= 0")
     if args.batch_size < 1:
         raise ValueError("--batch-size must be >= 1")
+    if args.curve_samples not in (0,) and args.curve_samples < 2:
+        raise ValueError("--curve-samples must be 0 or >= 2")
+    if not 0.0 <= args.dropout < 1.0:
+        raise ValueError("--dropout must be in [0, 1)")
     seed_everything(args.seed)
     device = choose_device(args.device)
     torch.set_float32_matmul_precision("high")
@@ -219,7 +260,17 @@ def main() -> None:
     patch_cfg = (
         SyntheticPatchConfig(max_strokes=args.milestone) if args.dataset == "synthetic" else None
     )
-    model_cfg = StrokeModelConfig()
+    if args.architecture == "v1":
+        model_cfg = StrokeModelConfig(dropout=args.dropout)
+    else:
+        model_cfg = StrokeModelConfig(
+            architecture="v2",
+            d_model=256,
+            n_heads=8,
+            n_layers=6,
+            dim_feedforward=1024,
+            dropout=args.dropout,
+        )
     model = StrokePredictor(model_cfg).to(device)
     if args.init_from is not None:
         payload = torch.load(args.init_from, map_location="cpu", weights_only=False)
@@ -239,11 +290,13 @@ def main() -> None:
     loss_weights = StrokeLossWeights(
         existence=args.existence_weight,
         existence_pos_weight=args.pos_weight,
+        curve_samples=args.curve_samples,
     )
 
     print(
-        f"device={device} params={model.parameter_count():,} dataset={args.dataset} "
-        f"steps={args.steps}",
+        f"device={device} params={model.parameter_count():,} "
+        f"architecture={args.architecture} dataset={args.dataset} "
+        f"steps={args.steps} curve_samples={args.curve_samples} augment={args.augment}",
         flush=True,
     )
     t0 = time.perf_counter()
@@ -298,6 +351,8 @@ def main() -> None:
     for step in range(1, args.steps + 1):
         indices = rng.integers(0, train_patch_count, size=args.batch_size)
         batch = pool_to_device(train_pool, indices, device)
+        if args.augment:
+            batch = augment_batch(batch)
         out = model(batch["line_map"])
         losses = stroke_matching_loss(
             out["points"],
@@ -367,6 +422,9 @@ def main() -> None:
         "dataset": args.dataset,
         "data_dir": str(args.data_dir) if args.dataset == "real" else None,
         "parameter_count": model.parameter_count(),
+        "architecture": args.architecture,
+        "curve_samples": args.curve_samples,
+        "augment": bool(args.augment),
         "train_seconds": train_sec,
         "train_patches": train_patch_count,
         "val_patches": val_patch_count,

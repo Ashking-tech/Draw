@@ -14,6 +14,7 @@ from dcomp.ir.strokes import StrokeDocument
 from dcomp.ml.data.patches import PATCH_SIZE, tile_origins
 from dcomp.ml.merge import PatchStroke, merge_patch_strokes
 from dcomp.ml.models import StrokeModelConfig, StrokePredictor
+from dcomp.ml.refine import RefinementConfig, refine_strokes
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ def vectorize_line_map(
     patch_size: int = PATCH_SIZE,
     device: str | torch.device = "auto",
     samples_per_segment: int = 12,
+    refine_config: RefinementConfig | None = None,
 ) -> VectorizationResult:
     """Tile a full-image line map, run model, merge duplicates, export strokes."""
     arr = np.asarray(line_map, dtype=np.float32)
@@ -138,12 +140,34 @@ def vectorize_line_map(
     merged = merge_patch_strokes(
         candidates,
         dedupe_tolerance_px=dedupe_tolerance_px,
-        max_strokes=max_strokes,
+        max_strokes=None if refine_config is not None else max_strokes,
         samples=samples_per_segment,
         join_gap_px=join_gap_px,
         join_max_angle_deg=join_max_angle_deg,
         join_max_fit_error_px=join_max_fit_error_px,
     )
+    if refine_config is not None and merged:
+        refine_start = time.perf_counter()
+        refined_points = refine_strokes(
+            np.stack([np.asarray(s.points, dtype=np.float64) for s in merged]),
+            arr,
+            config=refine_config,
+            device=dev,
+        )
+        refined_candidates = [
+            PatchStroke(points=refined_points[i], existence=s.existence, origin=s.origin)
+            for i, s in enumerate(merged)
+        ]
+        merged = merge_patch_strokes(
+            refined_candidates,
+            dedupe_tolerance_px=dedupe_tolerance_px,
+            max_strokes=max_strokes,
+            samples=samples_per_segment,
+            join_gap_px=join_gap_px,
+            join_max_angle_deg=join_max_angle_deg,
+            join_max_fit_error_px=join_max_fit_error_px,
+        )
+        elapsed_ms += (time.perf_counter() - refine_start) * 1000.0
     stroke_lists: list[list[list[float]]] = []
     for stroke in merged:
         pts = np.asarray(stroke.points, dtype=np.float64).copy()

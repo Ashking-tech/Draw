@@ -4,112 +4,124 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Inkline — before / after</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231c1a16'/%3E%3Cpath d='M6 18c4-8 7 6 10 0s6-6 10-2' fill='none' stroke='%23fff9ed' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <title>Inkline — image to Desmos curves</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='10' fill='%231c1a17'/%3E%3Cpath d='M6 18c4-8 7 6 10 0s6-6 10-2' fill='none' stroke='%23f5f2ec' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/demo.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Inkline home">
-      <span class="brand-mark" aria-hidden="true">∿</span>
-      <span>
-        <strong>Inkline</strong>
-        <small>line art → Desmos curves</small>
-      </span>
-    </a>
-    <div id="model-pill" class="status-pill" title="Model status">checking model…</div>
+    <a class="brand" href="/" aria-label="Inkline home">Inkline</a>
+    <div id="model-pill" class="status-text" role="status" aria-live="polite" title="Model status">Checking model…</div>
   </header>
 
   <main>
     <section class="intro">
-      <div class="intro-copy">
-        <span class="eyebrow">Local demo · synthetic model</span>
-        <h1>Drop an image.<br><em>See what the model draws.</em></h1>
-        <p class="lede">It extracts dark lines, tiles the picture into 64×64 patches, and lets the tiny stroke model redraw them as cubic curves — then plots the same curves on a Desmos graph. Expect rough results; that is the point of the experiment.</p>
-        <div class="flow" aria-label="Processing steps">
-          <span><b>01</b> upload</span>
-          <i>→</i>
-          <span><b>02</b> lines</span>
-          <i>→</i>
-          <span><b>03</b> curves</span>
+      <h1>Drop an image.<br><em>See the curves draw.</em></h1>
+      <p class="lede">Turn any line drawing into Desmos-ready Bézier curves in seconds.</p>
+    </section>
+
+    <ol id="steps" class="steps" aria-label="Progress">
+      <li data-step="upload">Upload</li>
+      <li data-step="lines">Lines</li>
+      <li data-step="curves">Curves</li>
+    </ol>
+
+    <section id="viewer" class="workspace" aria-label="Workspace">
+      <div class="input-col">
+        <section class="panel input-panel" aria-label="Input">
+          <div class="panel-head">
+            <span class="panel-label">Input</span>
+            <button id="reset-btn" type="button" class="text-button">Reset</button>
+          </div>
+          <label id="dropzone" class="dropzone" for="file-input" tabindex="0">
+            <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            <span id="drop-empty" class="drop-empty">
+              <span class="drop-title">Upload an image</span>
+              <span class="drop-hint">or drop a file · PNG, JPG, WebP</span>
+            </span>
+            <img id="input-preview" alt="Original image preview" draggable="false" hidden>
+          </label>
+        </section>
+
+        <div class="samples-block">
+          <div id="samples" class="sample-row" aria-live="polite"></div>
+          <span id="sample-status" class="visually-hidden"></span>
         </div>
       </div>
 
-      <div class="uploader">
-        <label id="dropzone" class="dropzone" for="file-input" tabindex="0">
-          <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-          <span class="upload-icon" aria-hidden="true">＋</span>
-          <span class="drop-title"><strong>Choose an image</strong> or drag &amp; drop</span>
-          <span class="drop-hint">PNG, JPG, WebP · processed locally</span>
-        </label>
-        <div class="samples-block">
-          <div class="samples-head">
-            <span class="small-label">Or try a sample</span>
-            <span id="sample-status" class="small-note"></span>
+      <section class="panel output-panel" aria-label="Output">
+        <div class="panel-head">
+          <span class="panel-label">Output</span>
+          <div class="segmented mode-toggle" role="group" aria-label="Output view">
+            <button type="button" data-mode="model" class="active">Curves</button>
+            <button type="button" data-mode="target">Lines</button>
           </div>
-          <div id="samples" class="sample-row" aria-live="polite"></div>
         </div>
-      </div>
+        <div id="compare" class="compare is-empty" style="--pos: 0%">
+          <img id="before-img" alt="Original image" draggable="false">
+          <div id="after-layer" class="after-layer">
+            <img id="after-img" alt="Curve render result" draggable="false">
+          </div>
+          <div id="divider" class="divider" aria-hidden="true"><span class="handle">↔</span></div>
+          <span class="tag tag-before">Original</span>
+          <span id="after-tag" class="tag tag-after">Curves</span>
+          <input id="compare-range" class="compare-input" type="range" min="0" max="100" value="0" step="0.5" aria-label="Compare original and curve render">
+        </div>
+      </section>
     </section>
 
     <section id="error" class="error-card" hidden role="alert"></section>
 
-    <section id="viewer" class="viewer" hidden>
-      <div class="viewer-head">
-        <div>
-          <span class="eyebrow">Before / after</span>
-          <h2 id="result-title">Result</h2>
-        </div>
-        <div class="segmented" role="group" aria-label="Choose after image">
-          <button type="button" data-mode="model" class="active">Model line art</button>
-          <button type="button" data-mode="target">Extracted lines</button>
-        </div>
-      </div>
-
-      <div class="compare-card">
-        <div id="compare" class="compare" style="--pos: 50%">
-          <img id="before-img" alt="Original image" draggable="false">
-          <div id="after-layer" class="after-layer">
-            <img id="after-img" alt="Model line-art result" draggable="false">
+    <div class="toolbar">
+      <div class="toolbar-controls">
+        <div class="control-group">
+          <span class="control-label">Curve engine</span>
+          <div id="engine-controls" class="segmented" role="group" aria-label="Curve engine">
+            <button type="button" data-engine="hybrid" class="active">Hybrid</button>
+            <button type="button" data-engine="classical">Classical</button>
+            <button type="button" data-engine="model">Model</button>
           </div>
-          <div id="divider" class="divider" aria-hidden="true"><span class="handle">↔</span></div>
-          <span class="tag tag-before">Before</span>
-          <span id="after-tag" class="tag tag-after">After · model</span>
-          <input id="compare-range" class="compare-input" type="range" min="0" max="100" value="50" step="0.5" aria-label="Before and after comparison position">
         </div>
-        <p class="compare-hint">Drag across the image to compare.</p>
+        <div class="control-group">
+          <span class="control-label">Detail level</span>
+          <div id="detail-controls" class="segmented" role="group" aria-label="Detail level">
+            <button type="button" data-detail="standard">Standard</button>
+            <button type="button" data-detail="detailed" class="active">Detailed</button>
+            <button type="button" data-detail="ultra">Ultra</button>
+          </div>
+        </div>
       </div>
-
-      <div id="stats" class="stats-grid"></div>
-
-      <div class="actions">
-        <button id="download-png" type="button" class="button button-dark">Download PNG</button>
-        <button id="download-json" type="button" class="button">Download strokes JSON</button>
-        <button id="reset-btn" type="button" class="button button-ghost">Try another image</button>
+      <div class="toolbar-actions">
+        <button id="copy-expressions" type="button" class="button button-secondary" disabled>Copy expressions</button>
+        <button id="plot-btn" type="button" class="button button-primary">Open in Desmos</button>
       </div>
+    </div>
 
-      <section class="desmos-card" aria-labelledby="desmos-title">
+    <div class="result-bar">
+      <div id="stats" class="result-strip" aria-live="polite"></div>
+      <span id="ultra-note" class="result-note" hidden>Ultra can be heavy in Desmos.</span>
+      <div class="result-actions">
+        <button id="download-png" type="button" class="text-button">Download PNG</button>
+        <button id="download-json" type="button" class="text-button">Download JSON</button>
+      </div>
+    </div>
+
+    <section class="desmos-card" aria-label="Desmos preview">
+      <div id="desmos-panel" class="desmos-panel" hidden>
         <div class="desmos-head">
-          <div>
-            <span class="eyebrow">Live graph</span>
-            <h3 id="desmos-title">Plot these curves on Desmos</h3>
-            <p id="desmos-note" class="desmos-note">Uses the same cubic strokes shown in the comparison above.</p>
-          </div>
-          <div class="desmos-controls">
-            <button id="plot-btn" type="button" class="button button-accent">Plot in Desmos</button>
-            <a id="plot-open" class="button button-ghost" href="#" target="_blank" rel="noopener noreferrer" hidden>Open full graph ↗</a>
-          </div>
+          <h3 id="desmos-title">Desmos</h3>
+          <p id="desmos-note" class="desmos-note"></p>
+          <a id="plot-open" class="button button-secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>Open full graph ↗</a>
         </div>
-        <div id="desmos-panel" class="desmos-panel" hidden>
-          <iframe id="desmos-frame" title="Desmos graph of predicted stroke curves" loading="lazy"></iframe>
-        </div>
-      </section>
+        <iframe id="desmos-frame" title="Desmos graph of predicted stroke curves" loading="lazy"></iframe>
+      </div>
     </section>
+
+    <h2 id="result-title" class="visually-hidden">Result</h2>
   </main>
 
   <footer class="footer">
-    <span>Inkline · local research demo</span>
-    <span>No uploads leave this machine.</span>
+    <span>Inkline · runs locally; images never leave this machine.</span>
   </footer>
 
   <div id="loading" class="loading-overlay" hidden aria-live="polite">
@@ -117,7 +129,7 @@
       <span class="spinner" aria-hidden="true"></span>
       <div>
         <strong>Drawing curves…</strong>
-        <p id="loading-detail">Extracting lines and running the model.</p>
+        <p id="loading-detail">Extracting lines and fitting curves.</p>
       </div>
     </div>
   </div>

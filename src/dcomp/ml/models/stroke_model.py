@@ -19,10 +19,16 @@ class StrokeModelConfig:
     dim_feedforward: int = 1024
     dropout: float = 0.0
     in_channels: int = 1
+    architecture: str = "v1"
 
     def __post_init__(self) -> None:
-        if self.patch_size < 16 or self.patch_size % 8 != 0:
-            raise ValueError("patch_size must be >= 16 and divisible by 8")
+        if self.architecture not in ("v1", "v2"):
+            raise ValueError(f"unknown architecture {self.architecture!r}")
+        divisor = 8 if self.architecture == "v1" else 4
+        if self.patch_size < 16 or self.patch_size % divisor != 0:
+            raise ValueError(
+                f"patch_size must be >= 16 and divisible by {divisor} for {self.architecture}"
+            )
         if not 1 <= self.max_strokes <= 32:
             raise ValueError("max_strokes must be in [1, 32]")
         if self.d_model % self.n_heads != 0:
@@ -46,22 +52,44 @@ class StrokePredictor(nn.Module):
         super().__init__()
         self.config = config or StrokeModelConfig()
         cfg = self.config
-        grid = cfg.patch_size // 8
+        self.architecture = cfg.architecture
+        if self.architecture == "v1":
+            grid = cfg.patch_size // 8
+            self.encoder = nn.Sequential(
+                nn.Conv2d(cfg.in_channels, 32, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 32),
+                nn.GELU(),
+                nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 64),
+                nn.GELU(),
+                nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 128),
+                nn.GELU(),
+                nn.Conv2d(128, cfg.d_model, kernel_size=3, stride=1, padding=1),
+                nn.GroupNorm(8, cfg.d_model),
+                nn.GELU(),
+            )
+        else:
+            # Higher-resolution encoder: stride-4 tokens (16x16 for 64px).
+            grid = cfg.patch_size // 4
+            self.encoder_v2 = nn.Sequential(
+                nn.Conv2d(cfg.in_channels, 32, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 32),
+                nn.GELU(),
+                nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+                nn.GroupNorm(8, 64),
+                nn.GELU(),
+                nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
+                nn.GroupNorm(8, 128),
+                nn.GELU(),
+                nn.Conv2d(128, 128, kernel_size=3, stride=1, padding=1),
+                nn.GroupNorm(8, 128),
+                nn.GELU(),
+                nn.Conv2d(128, cfg.d_model, kernel_size=3, stride=1, padding=1),
+                nn.GroupNorm(8, cfg.d_model),
+                nn.GELU(),
+            )
         self.grid_size = grid
-        self.encoder = nn.Sequential(
-            nn.Conv2d(cfg.in_channels, 32, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 32),
-            nn.GELU(),
-            nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 64),
-            nn.GELU(),
-            nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
-            nn.GroupNorm(8, 128),
-            nn.GELU(),
-            nn.Conv2d(128, cfg.d_model, kernel_size=3, stride=1, padding=1),
-            nn.GroupNorm(8, cfg.d_model),
-            nn.GELU(),
-        )
         self.pos_embed = nn.Parameter(torch.randn(1, grid * grid, cfg.d_model) * 0.02)
         self.query_embed = nn.Parameter(torch.randn(cfg.max_strokes, cfg.d_model) * 0.02)
         layer = nn.TransformerDecoderLayer(
@@ -75,7 +103,14 @@ class StrokePredictor(nn.Module):
         )
         self.decoder = nn.TransformerDecoder(layer, num_layers=cfg.n_layers)
         self.output_norm = nn.LayerNorm(cfg.d_model)
-        self.head = nn.Linear(cfg.d_model, 8 + 1)
+        if self.architecture == "v1":
+            self.head = nn.Linear(cfg.d_model, 8 + 1)
+        else:
+            self.head = nn.Sequential(
+                nn.Linear(cfg.d_model, cfg.d_model),
+                nn.GELU(),
+                nn.Linear(cfg.d_model, 8 + 1),
+            )
 
     def forward(self, line_map: torch.Tensor) -> dict[str, torch.Tensor]:
         if line_map.ndim != 4:
@@ -88,7 +123,9 @@ class StrokePredictor(nn.Module):
                 f"expected {self.config.patch_size}x{self.config.patch_size} input; "
                 f"got {height}x{width}"
             )
-        features = self.encoder(line_map)
+        features = (
+            self.encoder(line_map) if self.architecture == "v1" else self.encoder_v2(line_map)
+        )
         tokens = features.flatten(2).transpose(1, 2)
         if tokens.shape[1] != self.pos_embed.shape[1]:
             raise RuntimeError(
@@ -115,6 +152,7 @@ class StrokePredictor(nn.Module):
             "dim_feedforward": self.config.dim_feedforward,
             "dropout": self.config.dropout,
             "in_channels": self.config.in_channels,
+            "architecture": self.config.architecture,
         }
 
 
