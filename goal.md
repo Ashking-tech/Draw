@@ -180,8 +180,12 @@ visual error with fewer strokes.
       200 → 0.757 / 2.00 vs 200 → 0.464 / 3.37. These are smoke samples only.
       Real dataset prepared: show-disjoint 1,000/150/100 images and 18,364/
       2,770/1,855 patches in gitignored `data/real_patches/anime_v1/` (100
-      frozen test hashes verified). Remaining: real-image fine-tune, held-out
-      full-image comparison, error-vs-stroke plot
+      frozen test hashes verified). Real-patch training support implemented
+      (`load_patch_pool`, `train_synthetic.py --dataset real`) and frozen
+      evaluation script added (`scripts/evaluate_anime.py`, hashes + models +
+      classical baseline, Chamfer/F1@1–2px); fine-tune and held-out evaluation
+      not yet run. Remaining: run real-image fine-tune, compare on frozen test,
+      error-vs-stroke plot
 - [ ] Phase 5: clean demo, README/report with failure cases
 
 ## Measured Desmos curve budget (Phase 1)
@@ -237,6 +241,18 @@ Working target for the first end-to-end demo: keep a single graph under about
 
 # Phase 4: curate show-disjoint anime split + classical patch labels
 .venv/bin/python scripts/prepare_anime_dataset.py --workers 6
+
+# Phase 4: real-patch fine-tune (NOT RUN YET)
+.venv/bin/python scripts/train_synthetic.py --dataset real \
+  --data-dir data/real_patches/anime_v1 \
+  --init-from checkpoints/synthetic/scaled/model.pt \
+  --out checkpoints/real/anime_v1 --steps 600 --batch-size 32 --lr 2e-4 \
+  --eval-every 100
+
+# Phase 4: frozen-test evaluation against baseline (NOT RUN YET)
+.venv/bin/python scripts/evaluate_anime.py --split test \
+  --model synthetic=checkpoints/synthetic/scaled/model.pt \
+  --model anime_v1=checkpoints/real/anime_v1/model.pt --max-strokes 200
 
 # tests
 .venv/bin/pytest -q

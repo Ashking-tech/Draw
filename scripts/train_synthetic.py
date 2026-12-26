@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Train the patch stroke predictor on synthetic line art (plan.md Phase 2)."""
+"""Train the patch stroke predictor on synthetic or prepared real patches.
+
+Synthetic mode is plan.md Phase 2. Real mode loads the show-disjoint patch
+dataset from scripts/prepare_anime_dataset.py (use --init-from to fine-tune
+from an existing synthetic checkpoint).
+"""
 
 from __future__ import annotations
 
@@ -20,6 +25,7 @@ from dcomp.ml.data.patches import (
     generate_patch_pool,
     render_cubics_cv2,
 )
+from dcomp.ml.data.real_patches import load_patch_pool
 from dcomp.ml.losses import StrokeLossWeights, stroke_matching_loss
 from dcomp.ml.models import StrokeModelConfig, StrokePredictor
 
@@ -47,7 +53,31 @@ def parse_args() -> argparse.Namespace:
         type=int,
         choices=(1, 3, 10),
         default=10,
-        help="Synthetic active-stroke cap: 1 -> 3 -> 10 milestone.",
+        help="Synthetic active-stroke cap: 1 -> 3 -> 10 milestone (synthetic only).",
+    )
+    parser.add_argument(
+        "--dataset",
+        choices=("synthetic", "real"),
+        default="synthetic",
+        help="Use generated synthetic patches or a prepared real patch directory.",
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path("data/real_patches/anime_v1"),
+        help="Real mode: directory containing patches_train.npz / patches_val.npz.",
+    )
+    parser.add_argument(
+        "--max-train-patches",
+        type=int,
+        default=0,
+        help="Real mode: cap loaded train patches (0 = all).",
+    )
+    parser.add_argument(
+        "--max-val-patches",
+        type=int,
+        default=0,
+        help="Real mode: cap loaded validation patches (0 = all).",
     )
     parser.add_argument("--pos-weight", type=float, default=1.0)
     parser.add_argument("--existence-weight", type=float, default=1.0)
@@ -174,15 +204,21 @@ def main() -> None:
     args = parse_args()
     if args.steps < 1:
         raise ValueError("--steps must be >= 1")
-    if args.train_patches < 1 or args.val_patches < 1:
+    if args.dataset == "synthetic" and (args.train_patches < 1 or args.val_patches < 1):
         raise ValueError("patch counts must be >= 1")
+    if args.dataset == "real" and args.milestone != 10:
+        raise ValueError("--milestone is only supported with --dataset synthetic")
+    if args.max_train_patches < 0 or args.max_val_patches < 0:
+        raise ValueError("patch caps must be >= 0")
     if args.batch_size < 1:
         raise ValueError("--batch-size must be >= 1")
     seed_everything(args.seed)
     device = choose_device(args.device)
     torch.set_float32_matmul_precision("high")
 
-    patch_cfg = SyntheticPatchConfig(max_strokes=args.milestone)
+    patch_cfg = (
+        SyntheticPatchConfig(max_strokes=args.milestone) if args.dataset == "synthetic" else None
+    )
     model_cfg = StrokeModelConfig()
     model = StrokePredictor(model_cfg).to(device)
     if args.init_from is not None:
@@ -206,25 +242,61 @@ def main() -> None:
     )
 
     print(
-        f"device={device} params={model.parameter_count():,} "
-        f"train_patches={args.train_patches} milestone={args.milestone} steps={args.steps}",
+        f"device={device} params={model.parameter_count():,} dataset={args.dataset} "
+        f"steps={args.steps}",
         flush=True,
     )
     t0 = time.perf_counter()
-    train_pool = generate_patch_pool(
-        args.train_patches, split="train", seed=args.seed, config=patch_cfg
-    )
-    val_pool = generate_patch_pool(
-        args.val_patches, split="val", seed=args.seed + 1000, config=patch_cfg
-    )
-    print(f"generated pools in {time.perf_counter() - t0:.2f}s", flush=True)
+    if args.dataset == "real":
+        print(
+            f"loading real patches from {args.data_dir} "
+            f"(caps train={args.max_train_patches or 'all'}, "
+            f"val={args.max_val_patches or 'all'})",
+            flush=True,
+        )
+        train_pool = load_patch_pool(
+            args.data_dir / "patches_train.npz",
+            max_patches=args.max_train_patches,
+            seed=args.seed,
+        )
+        val_pool = load_patch_pool(
+            args.data_dir / "patches_val.npz",
+            max_patches=args.max_val_patches,
+            seed=args.seed + 1000,
+        )
+        patch_size = int(train_pool["line_map"].shape[2])
+        if patch_size != model_cfg.patch_size:
+            raise ValueError(
+                f"real patch size {patch_size} != model patch size {model_cfg.patch_size}"
+            )
+        print(
+            f"loaded real pools in {time.perf_counter() - t0:.2f}s: "
+            f"{len(train_pool['valid'])} train / {len(val_pool['valid'])} val patches",
+            flush=True,
+        )
+    else:
+        patch_cfg = SyntheticPatchConfig(max_strokes=args.milestone)
+        print(
+            f"train_patches={args.train_patches} val_patches={args.val_patches} "
+            f"milestone={args.milestone}",
+            flush=True,
+        )
+        train_pool = generate_patch_pool(
+            args.train_patches, split="train", seed=args.seed, config=patch_cfg
+        )
+        val_pool = generate_patch_pool(
+            args.val_patches, split="val", seed=args.seed + 1000, config=patch_cfg
+        )
+        print(f"generated pools in {time.perf_counter() - t0:.2f}s", flush=True)
+    train_patch_count = len(train_pool["valid"])
+    val_patch_count = len(val_pool["valid"])
 
     rng = np.random.default_rng(args.seed + 12345)
     recent = {"loss": 0.0, "coordinate_l1": 0.0, "existence_bce": 0.0}
     recent_count = 0
     t_train = time.perf_counter()
     for step in range(1, args.steps + 1):
-        indices = rng.integers(0, args.train_patches, size=args.batch_size)
+        indices = rng.integers(0, train_patch_count, size=args.batch_size)
         batch = pool_to_device(train_pool, indices, device)
         out = model(batch["line_map"])
         losses = stroke_matching_loss(
@@ -278,7 +350,9 @@ def main() -> None:
     checkpoint = {
         "model_state": model.state_dict(),
         "model_config": asdict(model_cfg),
-        "patch_config": asdict(patch_cfg),
+        "patch_config": asdict(patch_cfg) if patch_cfg is not None else None,
+        "dataset": args.dataset,
+        "data_dir": str(args.data_dir) if args.dataset == "real" else None,
         "steps": args.steps,
         "seed": args.seed,
         "milestone": args.milestone,
@@ -290,10 +364,12 @@ def main() -> None:
     torch.save(checkpoint, checkpoint_path)
     metrics = {
         "device": str(device),
+        "dataset": args.dataset,
+        "data_dir": str(args.data_dir) if args.dataset == "real" else None,
         "parameter_count": model.parameter_count(),
         "train_seconds": train_sec,
-        "train_patches": args.train_patches,
-        "val_patches": args.val_patches,
+        "train_patches": train_patch_count,
+        "val_patches": val_patch_count,
         "milestone": args.milestone,
         "init_from": str(args.init_from) if args.init_from is not None else None,
         "val": val_metrics,

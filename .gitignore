@@ -1,5 +1,5 @@
-# artifacts
-data/
+# artifacts (root data only; keep src/dcomp/ml/data tracked)
+/data/
 checkpoints/
 out/
 results/
