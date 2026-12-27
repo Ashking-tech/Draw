@@ -8,6 +8,20 @@ This repository contains the full experimental pipeline: a stroke JSON contract,
 
 See [`plan.md`](plan.md) for the product plan and [`goal.md`](goal.md) for the detailed technical decisions and measured results.
 
+## Demo
+
+**1. Upload an image** — it is traced into clean line art locally.
+
+![Upload an image and extract line art](imgs/pasted%20file_2.png)
+
+<p align="center">↓</p>
+
+**2. Plot on Desmos** — the predicted cubic Bézier curves are emitted as parametric expressions and drawn on the graph.
+
+![Cubic Bézier curves plotted on Desmos](imgs/pasted%20file.png)
+
+Run the local demo with `.venv/bin/dcomp demo` and open <http://127.0.0.1:8766>.
+
 ## Pipeline
 
 ```text
