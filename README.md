@@ -2,9 +2,15 @@
 
 Turn line art and anime stills into Desmos graphs made of cubic Bézier curves.
 
-| Input image | | Desmos graph |
-|:---:|:---:|:---:|
-| ![Line art extracted from an uploaded image](imgs/pasted%20file_2.png) | **→** | ![The same drawing plotted as Bézier curves in Desmos](imgs/pasted%20file.png) |
+**1. Upload an image**
+
+<img src="imgs/pasted%20file_2.png" alt="An uploaded image next to its extracted line art" width="100%">
+
+<p align="center"><b>↓</b></p>
+
+**2. Get a Desmos graph**
+
+<img src="imgs/pasted%20file.png" alt="The same drawing plotted as Bézier curves in Desmos" width="100%">
 
 Upload an image, get clean black strokes, and plot each one as a parametric equation. Everything up to plotting runs locally.
 
