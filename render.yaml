@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: inkcurve
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DESMOS_API_KEY
+        sync: false
